@@ -1,7 +1,51 @@
 {
-  "MandateCreateRequest": { "user_prompt": "string", "max_amount": 100.0, "currency": "EUR" },
-  "MandateObject": { "mandate_id": "string", "agent_passport_id": "string", "allowed_category": "string", "allowed_merchants": ["string"], "max_amount": 100.0, "currency": "EUR", "intent_hash": "sha256_string", "created_at": "iso8601" },
-  "ShopSimulateRequest": { "mandate_id": "string", "inject_attack": false },
-  "ProposedTransaction": { "proposal_id": "string", "merchant_name": "string", "target_iban": "string", "category": "string", "amount": 65.0, "currency": "EUR", "agent_reasoning": "string" },
-  "FirewallVerdict": { "decision": "APPROVED | BLOCKED", "risk_score": 0, "reason": "string", "forensic_diff": "string", "obp_transaction_id": "string | null", "audit_hash": "sha256_string", "mode": "LIVE_OBP | DEMO_FALLBACK" }
+  "MandateCreateRequest": {
+    "user_prompt": "string",
+    "max_amount": "100.00",
+    "currency": "EUR",
+    "session_id": "string"
+  },
+  "MandateObject": {
+    "mandate_id": "string",
+    "authorized_by_user": {
+      "user_id": "alevergano",
+      "session_id": "string",
+      "confirmed_prompt_text": "string"
+    },
+    "agent_passport_id": "string",
+    "allowed_category": "string",
+    "allowed_merchants": ["string"],
+    "max_amount": "100.00",
+    "currency": "EUR",
+    "canonical_payload_sha256": "hex_string",
+    "service_signature_ed25519": "base64_string",
+    "public_key_id": "string",
+    "created_at": "iso8601"
+  },
+  "ShopSimulateRequest": {
+    "mandate_id": "string",
+    "inject_attack": false
+  },
+  "ProposedTransaction": {
+    "proposal_id": "string",
+    "mandate_id": "string",
+    "agent_passport_id": "string",
+    "merchant_name": "string",
+    "target_iban": "string",
+    "category": "string",
+    "amount": "65.00",
+    "currency": "EUR",
+    "agent_reasoning": "string"
+  },
+  "FirewallVerdict": {
+    "decision": "APPROVED | BLOCKED",
+    "signature_verified": true,
+    "risk_score": 0,
+    "reason": "string",
+    "forensic_diff": "string",
+    "obp_transaction_id": "string | null",
+    "audit_entry_hash_sha256": "hex_string",
+    "prev_audit_hash_sha256": "hex_string",
+    "mode": "LIVE_OBP | DEMO_FALLBACK"
+  }
 }
