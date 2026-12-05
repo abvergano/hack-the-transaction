@@ -46,7 +46,8 @@ const SIGNATURE_LAYER: Record<SignatureState, { bar: string; title: string; stat
 const STATUS_LABEL: Record<MandateStatus, string> = {
   PREVIEW: "In anteprima, non firmato",
   CONFIRMED: "Confermato, valido per un solo pagamento",
-  CONSUMED: "Usato: il pagamento è già stato eseguito",
+  // Speso anche se la banca rifiuta o non conferma: l'esito del pagamento è nel riquadro 3.
+  CONSUMED: "Speso: il mandato monouso non può essere usato per un altro pagamento",
   EXPIRED: "Scaduto",
 };
 

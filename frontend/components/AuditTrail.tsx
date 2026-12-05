@@ -12,7 +12,8 @@ export interface AuditEvent {
   action: string;
   detail: string;
   mode: Mode | null;
-  outcome?: "pass" | "block" | "error";
+  /** pass = pagamento completato; pending = approvato ma esito banca da verificare; block = bloccato o rifiutato. */
+  outcome?: "pass" | "pending" | "block" | "error";
   chain?: { prev: string; entry: string };
   /** Presente sulla voce che apre una sessione demo: diventa una riga separatrice. */
   sessionStart?: { number: number; demoSessionId: string };
@@ -26,7 +27,7 @@ const ACTORS: Record<Actor, { label: string; swatch: string; text: string }> = {
   system: { label: "Sistema", swatch: "bg-tint", text: "text-ink-soft" },
 };
 
-const OUTCOME_TEXT = { pass: "text-pass", block: "text-block", error: "text-block" } as const;
+const OUTCOME_TEXT = { pass: "text-pass", pending: "text-agent", block: "text-block", error: "text-block" } as const;
 
 function SessionRow({ event }: { event: AuditEvent & { sessionStart: NonNullable<AuditEvent["sessionStart"]> } }) {
   return (
