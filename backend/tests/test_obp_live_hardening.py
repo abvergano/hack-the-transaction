@@ -203,3 +203,31 @@ def test_demo_fallback_true_never_contacts_obp(tmp_path, monkeypatch):
         open_session(api)
         verdict = evaluate(api, shop(api, create_mandate(api)))
     assert (verdict["payment_status"], verdict["execution_mode"]) == ("COMPLETED", "SIMULATED_FALLBACK")
+
+
+def test_live_obp_calls_run_outside_the_db_transaction(tmp_path):
+    """Durante le chiamate a OBP il DB resta scrivibile: nessun BEGIN IMMEDIATE aperto."""
+    import sqlite3
+
+    database, locked = tmp_path / "live.sqlite3", []
+
+    def handle(request):
+        if request.url.path == "/my/logins/direct":
+            return httpx.Response(200, json={"token": TOKEN})
+        probe = sqlite3.connect(database, timeout=0.1)
+        try:
+            probe.execute("BEGIN IMMEDIATE")
+            probe.rollback()
+        except sqlite3.OperationalError:
+            locked.append(f"{request.method} {request.url.path}")
+        finally:
+            probe.close()
+        if request.method == "GET":
+            return httpx.Response(200, json=BALANCE)
+        return httpx.Response(201, json={"status": "COMPLETED", "transaction_ids": ["tx-1"]})
+
+    with TestClient(create_app(database=database, obp=bank(handle))) as api:
+        open_session(api)
+        verdict = evaluate(api, shop(api, create_mandate(api)))
+        assert verdict["payment_status"] == "COMPLETED"
+    assert locked == []

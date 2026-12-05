@@ -197,9 +197,10 @@ def test_new_session_preserves_chain_and_resets_balance(client):
     new_session = open_session(client)
     assert new_session["demo_session_id"] != mandate["demo_session_id"]
     assert new_session["balance"] == "1250.00"
+    # La nuova sessione vede solo le proprie voci, ma la catena prosegue da quella precedente.
     entries = client.get("/api/audit/history").json()["entries"]
-    assert entries[:-1] == old
-    assert entries[-1]["prev_hash"] == old[-1]["entry_hash"]
+    assert [entry["event"] for entry in entries] == ["DEMO_SESSION_STARTED"]
+    assert entries[0]["prev_hash"] == old[-1]["entry_hash"]
     assert client.get("/health").json()["audit_chain_valid"]
     assert client.get("/api/account/balance").json()["balance"]["amount"] == "1250.00"
     assert client.post("/api/firewall/evaluate-and-pay", json={

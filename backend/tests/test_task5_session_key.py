@@ -141,8 +141,10 @@ def test_end_to_end_flow_with_session_reset(app_factory):
         assert second["balance"] == "1250.00"
         assert client.get("/api/account/balance").json()["balance"]["amount"] == "1250.00"
         history_after = client.get("/api/audit/history").json()["entries"]
-        assert history_after[: len(history_before)] == history_before  # storico conservato
-        assert history_after[-1]["event"] == "DEMO_SESSION_STARTED"
+        # Storico conservato nella catena, ma ogni sessione legge solo le proprie voci.
+        assert [entry["event"] for entry in history_after] == ["DEMO_SESSION_STARTED"]
+        assert history_after[0]["prev_hash"] == history_before[-1]["entry_hash"]
+        assert all(entry["data"]["demo_session_id"] == first["demo_session_id"] for entry in history_before)
         assert client.get("/health").json()["audit_chain_valid"] is True
 
         # Il mandato della sessione precedente non e utilizzabile con il nuovo token...
