@@ -1,51 +1,79 @@
 {
-  "MandateCreateRequest": {
+  "MandatePreviewRequest": {
     "user_prompt": "string",
+    "origin": "Milano Centrale",
+    "destination": "Roma Termini",
+    "travel_date": "2026-12-10",
+    "quantity": 1,
     "max_amount": "100.00",
     "currency": "EUR",
     "session_id": "string"
   },
   "MandateObject": {
     "mandate_id": "string",
+    "demo_session_id": "string",
+    "status": "PREVIEW | CONFIRMED | CONSUMED | EXPIRED",
     "authorized_by_user": {
       "user_id": "alevergano",
       "session_id": "string",
-      "confirmed_prompt_text": "string"
+      "confirmed_at": "iso8601 | null"
+    },
+    "constraints": {
+      "origin": "string",
+      "destination": "string",
+      "travel_date": "string",
+      "quantity": 1,
+      "max_amount": "100.00",
+      "currency": "EUR",
+      "allowed_merchant_ids": ["MERCH_TRENITALIA"],
+      "single_use": true,
+      "expires_at": "iso8601"
     },
     "agent_passport_id": "string",
-    "allowed_category": "string",
-    "allowed_merchants": ["string"],
-    "max_amount": "100.00",
-    "currency": "EUR",
     "canonical_payload_sha256": "hex_string",
-    "service_signature_ed25519": "base64_string",
-    "public_key_id": "string",
-    "created_at": "iso8601"
+    "service_signature_ed25519": "base64_string | null",
+    "public_key_id": "string"
   },
   "ShopSimulateRequest": {
     "mandate_id": "string",
-    "inject_attack": false
+    "scenario": "CLEAN_ROMA | WRONG_ROUTE_NAPOLI | SPOOFED_IBAN | UNVERIFIED_MIRROR"
   },
   "ProposedTransaction": {
     "proposal_id": "string",
     "mandate_id": "string",
     "agent_passport_id": "string",
+    "offer_id": "string",
+    "merchant_id": "string",
     "merchant_name": "string",
+    "merchant_domain": "string",
     "target_iban": "string",
-    "category": "string",
+    "origin": "string",
+    "destination": "string",
+    "travel_date": "string",
+    "quantity": 1,
     "amount": "65.00",
     "currency": "EUR",
-    "agent_reasoning": "string"
+    "agent_reasoning": "string",
+    "simulated_environment": true
+  },
+  "EvaluateAndPayRequest": {
+    "mandate_id": "string",
+    "proposal_id": "string",
+    "tamper_mandate_test": false
   },
   "FirewallVerdict": {
-    "decision": "APPROVED | BLOCKED",
+    "firewall_decision": "APPROVED | BLOCKED",
+    "payment_status": "COMPLETED | PENDING_VERIFICATION | REJECTED_BY_BANK | NOT_SENT",
+    "execution_mode": "LIVE_OBP | SIMULATED_FALLBACK",
     "signature_verified": true,
+    "idempotent_replay": false,
     "risk_score": 0,
     "reason": "string",
     "forensic_diff": "string",
+    "balance_before": "1250.00",
+    "balance_after": "1185.00",
     "obp_transaction_id": "string | null",
     "audit_entry_hash_sha256": "hex_string",
-    "prev_audit_hash_sha256": "hex_string",
-    "mode": "LIVE_OBP | DEMO_FALLBACK"
+    "prev_audit_hash_sha256": "hex_string"
   }
 }
