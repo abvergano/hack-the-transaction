@@ -32,7 +32,7 @@ import { AgentPanel } from "./AgentPanel";
 import { AuditTrail, type AuditEvent } from "./AuditTrail";
 import { Header, type BackendStatus, type BalanceView } from "./Header";
 import { MandatePanel, type MandateDraft, type SignatureState } from "./MandatePanel";
-import { ErrorPanel, SecondaryButton, type ShownError } from "./ui";
+import { ErrorPanel, ExecutionBanner, SecondaryButton, type ShownError } from "./ui";
 import { VerifierPanel } from "./VerifierPanel";
 
 type Panel = "mandate" | "agent" | "verify";
@@ -87,6 +87,24 @@ const PAYMENT_LOG: Record<string, string> = {
   REJECTED_BY_BANK: "pagamento rifiutato dalla banca",
   NOT_SENT: "pagamento non inviato",
 };
+
+/**
+ * Voce del registro per un verdetto. Il verde ("pass") spetta solo a COMPLETED:
+ * un'approvazione del firewall seguita da rifiuto, mancato invio o esito incerto non lo è.
+ */
+function verdictLog(decision: FirewallVerdict): { action: string; outcome: NonNullable<AuditEvent["outcome"]> } {
+  if (decision.firewall_decision !== "APPROVED") {
+    return { action: decision.idempotent_replay ? "Ha restituito l'esito già salvato" : "Ha bloccato il pagamento", outcome: "block" };
+  }
+  const byPayment: Record<FirewallVerdict["payment_status"], { action: string; outcome: NonNullable<AuditEvent["outcome"]> }> = {
+    COMPLETED: { action: "Ha approvato il pagamento", outcome: "pass" },
+    PENDING_VERIFICATION: { action: "Ha approvato, esito della banca da verificare", outcome: "pending" },
+    REJECTED_BY_BANK: { action: "Ha approvato, la banca ha rifiutato", outcome: "block" },
+    NOT_SENT: { action: "Ha approvato, non inviato alla banca", outcome: "error" },
+  };
+  const entry = byPayment[decision.payment_status] ?? { action: "Ha approvato il pagamento", outcome: "pending" };
+  return decision.idempotent_replay ? { ...entry, action: "Ha restituito l'esito già salvato" } : entry;
+}
 
 export function Dashboard() {
   const [backend, setBackend] = useState<BackendStatus>(BACKEND_CONFIGURED ? "checking" : "unconfigured");
@@ -411,16 +429,13 @@ export function Dashboard() {
       const approved = decision.firewall_decision === "APPROVED";
       if (approved) setConsumed(true);
       const payment = PAYMENT_LOG[decision.payment_status] ?? decision.payment_status;
+      const entry = verdictLog(decision);
       // Chi autorizza: il mandato umano, la proposta dell'agente, la decisione del verificatore.
       log({
         actor: "verifier",
-        action: decision.idempotent_replay
-          ? "Ha restituito l'esito già salvato"
-          : approved
-            ? "Ha approvato il pagamento"
-            : "Ha bloccato il pagamento",
-        detail: `Mandato umano di ${mandate.authorized_by_user.user_id}, proposta dell'agente ${proposal.data.agent_passport_id}${scenario.tamper ? " (test mandato alterato)" : ""}. ${decision.reason} Esito: ${payment}${decision.obp_transaction_id ? `, transazione ${decision.obp_transaction_id}` : ""}.`,
-        outcome: approved ? "pass" : "block",
+        action: entry.action,
+        detail: `Mandato umano di ${mandate.authorized_by_user.user_id}, proposta dell'agente ${proposal.data.agent_passport_id}${scenario.tamper ? " (test mandato alterato)" : ""}. ${decision.reason} Esito: ${payment}${decision.obp_transaction_id ? `, transazione ${decision.obp_transaction_id}` : ""}, esecuzione ${decision.execution_mode}.`,
+        outcome: entry.outcome,
         chain: { prev: decision.prev_audit_hash_sha256, entry: decision.audit_entry_hash_sha256 },
       });
     } catch (caught) {
@@ -434,6 +449,8 @@ export function Dashboard() {
   const signature: SignatureState = verdict ? (verdict.signature_verified ? "verified" : "failed") : "pending";
   const disabled = busy !== null || session === null;
   const mode = session?.mode ?? null;
+  /** execution_mode in vigore: l'ultimo verdetto ha l'ultima parola, altrimenti quello di new-session. */
+  const execution = verdict?.execution_mode ?? session?.executionMode ?? null;
   const currentScenario = findScenario(proposal?.scenarioId ?? scenarioId);
 
   return (
@@ -443,6 +460,7 @@ export function Dashboard() {
         backend={backend}
         mode={targetMode}
         session={session}
+        execution={execution}
         balance={balance}
         sessionNumber={sessionNumber}
         onModeChange={handleModeChange}
@@ -485,12 +503,7 @@ export function Dashboard() {
         </div>
       )}
 
-      {session?.mode === "offline" && (
-        <p className="border-t border-agent/40 bg-agent-wash px-6 py-2.5 text-sm xl:px-8">
-          <strong className="font-semibold text-agent">Simulazione offline.</strong> Nessuna chiamata al backend né alla
-          banca: firma Ed25519 e hash SHA-256 sono calcolati davvero nel browser; catalogo, saldo e pagamento sono simulati.
-        </p>
-      )}
+      {session && <ExecutionBanner mode={session.mode} execution={execution} />}
 
       <main className="grid border-y border-rule lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_0.875rem_minmax(0,1.15fr)]">
         <MandatePanel

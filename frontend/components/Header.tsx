@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { BACKEND_CONFIGURED, OFFLINE_ALLOWED, type Mode, type Session } from "@/lib/api";
-import type { DecimalString } from "@/lib/contracts";
+import type { DecimalString, ExecutionMode } from "@/lib/contracts";
 import { formatAmount } from "@/lib/format";
-import { Hash } from "./ui";
+import { ExecutionBadge, Hash } from "./ui";
 
 export type BackendStatus = "checking" | "online" | "unreachable" | "error" | "unconfigured";
 
@@ -93,6 +93,7 @@ export function Header({
   backend,
   mode,
   session,
+  execution,
   sessionNumber,
   balance,
   onModeChange,
@@ -105,6 +106,8 @@ export function Header({
   /** Modalità della sessione aperta (o di quella che si sta aprendo). */
   mode: Mode | null;
   session: Session | null;
+  /** execution_mode in vigore: quello dell'ultimo verdetto, altrimenti quello della sessione. */
+  execution: ExecutionMode | null;
   sessionNumber: number;
   balance: BalanceView | null;
   onModeChange: (mode: Mode) => void;
@@ -115,7 +118,15 @@ export function Header({
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 px-6 pt-7 pb-6 xl:px-8">
       <div>
-        <h1 className="font-wide text-[2.125rem] leading-none font-extrabold tracking-[-0.01em]">IntentLock</h1>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <h1 className="font-wide text-[2.125rem] leading-none font-extrabold tracking-[-0.01em]">IntentLock</h1>
+          {session && (
+            <p aria-live="polite">
+              <span className="sr-only">Esecuzione dei pagamenti: </span>
+              <ExecutionBadge mode={session.mode} execution={execution} size="lg" />
+            </p>
+          )}
+        </div>
         <p className="mt-2.5 max-w-[62ch] text-[0.9375rem] leading-snug text-ink-soft">
           Ogni pagamento proposto dal tuo agente AI viene confrontato con il mandato che hai firmato, prima di arrivare
           alla banca.
@@ -149,7 +160,9 @@ export function Header({
               <strong className="font-semibold text-ink tabular-nums">
                 {formatAmount(balance.amount)} {balance.currency}
               </strong>
-              {balance.provisional && <span className="font-medium text-agent"> (da verificare)</span>}
+              {balance.provisional && (
+                <span className="ml-1.5 rounded-[3px] bg-agent px-1.5 py-0.5 font-semibold text-white">da verificare</span>
+              )}
             </p>
           )}
           <button

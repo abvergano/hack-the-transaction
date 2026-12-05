@@ -19,6 +19,8 @@
   --color-pass-wash: #d8eee2;
   --color-block: #b8231a;
   --color-block-wash: #f9e0dc;
+  /* Solo per il nastro di cautela degli esiti non confermati: mai per il testo. */
+  --color-caution: #f2b705;
 }
 
 @theme inline {
@@ -74,6 +76,16 @@
     -45deg,
     var(--color-tint) 0 2px,
     transparent 2px 9px
+  );
+}
+
+/* Nastro di cautela: esito della banca non confermato. Né verde né rosso,
+   riconoscibile anche su un proiettore che slava i colori. */
+.caution-tape {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-caution) 0 11px,
+    var(--color-ink) 11px 22px
   );
 }
 

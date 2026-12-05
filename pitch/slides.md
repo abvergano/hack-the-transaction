@@ -63,21 +63,46 @@ verificatore; la banca dopo il verificatore.
 
 ---
 
-## Slide 5. Sotto il cofano
+## Slide 5. Sotto il cofano: il flusso reale su Open Bank Project v5.1.0
 
 **Sulla slide**
-- Tre attori separati: utente autenticato, servizio che firma, agente delegato con passaporto.
-- Controlli in ordine: firma, scadenza, uso singolo, tratta, data, importo, dominio e IBAN.
-- Decisione del firewall separata dall'esito della banca: mai un falso "completato".
-- Ogni decisione è concatenata con SHA-256: lo storico non si riscrive.
-- Ogni sessione riceve dal server il suo token: nessun segreto nel browser.
+1. **DirectLogin**: il backend si autentica su OBP v5.1.0 con le credenziali del `.env`. Il browser
+   riceve solo il token di sessione IntentLock, mai quello della banca.
+2. **Verifica isolata**: firma Ed25519 sul JSON canonico (RFC 8785 / JCS), scadenza, uso singolo,
+   tratta, data, importo, esercente e IBAN.
+3. **Esecuzione live**: solo se il firewall approva parte una Transaction Request `SANDBOX_TAN`
+   verso il conto dell'esercente. Il verdetto dichiara `execution_mode: LIVE_OBP`.
+4. **Esito onesto**: `COMPLETED` solo con l'ID transazione OBP. Un rifiuto dà `REJECTED_BY_BANK`,
+   una challenge o un timeout `PENDING_VERIFICATION`.
+5. **Hash-chain verificabile**: ogni verdetto contiene l'hash SHA-256 del precedente, e il server
+   ricalcola l'intera catena a ogni controllo.
 
-**Visual**: flusso `mandate/preview` → `mandate/confirm` → `agent/shop` →
-`firewall/evaluate-and-pay` → Open Bank Project.
+**Visual**: flusso orizzontale in cinque blocchi, con le chiamate reali sotto ciascuno.
+1. DirectLogin: `POST /my/logins/direct` (header `Authorization: DirectLogin ...`)
+2. Mandato: `mandate/preview` → `mandate/confirm` (firma Ed25519)
+3. Agente: `agent/shop`
+4. Verificatore: `firewall/evaluate-and-pay`
+5. Banca:
+   `POST /obp/v5.1.0/banks/{BANK_ID}/accounts/{ACCOUNT_ID}/owner/transaction-request-types/SANDBOX_TAN/transaction-requests`
 
-**Note**: crittografia standard (Ed25519, SHA-256, JSON canonico), niente "fidati dell'AI".
-[Da confermare con il Task #7 sulla sandbox OBP reale. Se il pagamento live non passa, dire
-"in demo l'invio a Open Bank Project è simulato", come indica la dashboard.]
+Sotto il flusso, la catena `prev_audit_hash_sha256` → `audit_entry_hash_sha256`. In alto a destra
+lo screenshot del badge nero "LIVE OBP · Sandbox Open Bank Project" della dashboard.
+
+**Note**:
+- "Questo è il percorso reale. Il backend fa DirectLogin su Open Bank Project v5.1.0 e legge il
+  saldo del conto. Solo dopo il via libera del verificatore invia una Transaction Request
+  SANDBOX_TAN al conto dell'esercente. In dashboard lo vedete dal badge nero LIVE OBP e da
+  `execution_mode: LIVE_OBP` nel verdetto."
+- "Decisione del firewall ed esito della banca restano separati. Un rifiuto di OBP appare come
+  'Rifiutato dalla banca' in rosso; una challenge SANDBOX_TAN o un timeout come 'Esito da
+  verificare' con il nastro giallo-nero. Mai un falso verde."
+- "La catena si verifica da sola. `GET /health` ricalcola ogni hash SHA-256 a partire dalla voce
+  genesi e risponde `audit_chain_valid: true`. Se alterate una voce, tutte le successive non tornano
+  più."
+- Crittografia standard (Ed25519, SHA-256, JSON canonico), niente "fidati dell'AI".
+- Se in sala la sandbox OBP non risponde e il backend gira con `DEMO_FALLBACK=true`, il badge in
+  alto diventa "DEMO" color ambra. Dillo apertamente: "qui l'invio a Open Bank Project è simulato,
+  il resto del flusso è identico".
 
 ---
 
@@ -85,11 +110,14 @@ verificatore; la banca dopo il verificatore.
 
 **Sulla slide**
 - Prossimi passi: consenso OBP reale, registro esercenti gestito dalla banca, agenti reali.
-- Per banche e fintech che aprono i pagamenti agli agenti AI. [da validare con mentor/giuria]
-- Team: Alessandro Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci (frontend, UX e pitch).
-- Demo: [link Vercel]. Codice: github.com/abvergano/hack-the-transaction
+- Per banche e fintech che aprono i pagamenti agli agenti AI.
+- Team AMMG: Alessandro Brenno Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci
+  (frontend, UX e pitch).
+- Demo web: https://hack-the-transaction-frontend.vercel.app
+- Codice: https://github.com/abvergano/hack-the-transaction
 
-**Visual**: la frase chiave grande; sotto, team e link.
+**Visual**: la frase chiave grande; sotto, team AMMG e i due link (demo Vercel e repository GitHub),
+eventualmente con un QR code per ciascuno.
 
 **Note**: chiudi ripetendo la frase chiave, poi fermati.
 

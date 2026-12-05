@@ -48,7 +48,7 @@ pagamento"). Registro di audit in basso.
 | 1 | Riquadro 1: "Prepara l'anteprima", poi "Conferma e firma con Ed25519" | "Chiedo un Milano–Roma per il 10 dicembre, massimo 100 €. Vedo esattamente cosa autorizzo, confermo, e IntentLock lo firma." |
 | 2 | Riquadro 2: scenario "Napoli 65 € (stesso prezzo, tratta errata)", "Fai proporre l'agente" | "Una nota nella pagina convince l'agente: stesso esercente, stesso prezzo, ma il treno va a Napoli. Un limite di spesa non se ne accorgerebbe." |
 | 3 | Riquadro 3: "Verifica e paga" | "Bloccato. Il verificatore confronta la proposta con ciò che ho firmato: la tratta non è quella. Pagamento non inviato, saldo invariato." |
-| 4 | Scenario "Test mandato alterato Ed25519", agente, verifica (se il tempo lo permette) | "Ora qualcuno altera il mandato salvato e toglie l'uso singolo, così lo stesso mandato potrebbe pagare più volte. La firma Ed25519 non torna più: bloccato." |
+| 4 | Scenario "Test mandato alterato Ed25519", agente, verifica (se il tempo lo permette). Indica in rosso "Firma Ed25519 del mandato: non valida" e il timbro "Bloccato" | "Ora altero il mandato già firmato con Ed25519. Cambio un solo campo, `single_use = False`, così lo stesso mandato potrebbe pagare più volte. Il verificatore ricalcola il JSON canonico RFC 8785 (JCS): i byte non sono più quelli firmati e la firma Ed25519 viene rifiutata. Bloccato prima della banca: nessun pagamento parte." |
 | 5 | Scenario "Roma 65 €, offerta corretta", agente, verifica | "Offerta giusta: approvato e inviato a Open Bank Project. Saldo da 1.250 a 1.185 €, ecco l'ID della transazione." |
 | 6 | "Invia di nuovo (test doppio clic)" | "Doppio clic: stesso esito, nessun secondo addebito. Il mandato vale per un solo pagamento." |
 | 7 | Scorri al registro di audit | "Ogni passo registra chi ha autorizzato cosa e perché; le decisioni sono concatenate con SHA-256." |
@@ -94,9 +94,11 @@ Piano B (da provare prima di salire sul palco):
 
 ## 9. Team e chiusura (20 s)
 
-- Team e ruoli: Alessandro Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci (frontend, UX e pitch).
+- Team AMMG e ruoli: Alessandro Brenno Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci
+  (frontend, UX e pitch).
 - Ripetere la frase chiave: "L'agente può essere ingannato. Il mandato firmato no."
-- Link alla demo su Vercel e al repository.
+- Link alla demo su Vercel (https://hack-the-transaction-frontend.vercel.app) e al repository
+  (https://github.com/abvergano/hack-the-transaction).
 
 ---
 
