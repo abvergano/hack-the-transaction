@@ -1,87 +1,126 @@
-"""Modelli Pydantic speculari a /shared/contracts.json (contract-first).
+"""Richieste e risposte IntentLock definite in shared/contracts.json."""
 
-Importi sempre stringhe decimali con 2 cifre ("100.00"): mai float.
-"""
-
-from __future__ import annotations
-
+from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
-Amount = Annotated[str, Field(pattern=r"^\d{1,9}\.\d{2}$", examples=["100.00"])]
-Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$", examples=["EUR"])]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+Amount = Annotated[str, Field(pattern=r"^[0-9]{1,9}\.[0-9]{2}$")]
+BalanceAmount = Annotated[str, Field(pattern=r"^-?[0-9]+\.[0-9]{2}$")]
+Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 HexSha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Scenario = Literal["CLEAN_ROMA", "WRONG_ROUTE_NAPOLI", "SPOOFED_IBAN", "UNVERIFIED_MIRROR"]
+ExecutionMode = Literal["LIVE_OBP", "SIMULATED_FALLBACK"]
+PaymentStatus = Literal["COMPLETED", "PENDING_VERIFICATION", "REJECTED_BY_BANK", "NOT_SENT"]
 
 
-class _Strict(BaseModel):
+class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class MandateCreateRequest(_Strict):
-    user_prompt: str = Field(min_length=1, max_length=500)
-    max_amount: Amount
-    currency: Currency = "EUR"
-    session_id: str = Field(min_length=1, max_length=128)
+class DemoSessionRequest(StrictModel):
+    session_id: Text
 
 
-class AuthorizedByUser(_Strict):
-    user_id: str
-    session_id: str
-    confirmed_prompt_text: str
-
-
-class MandateObject(_Strict):
-    mandate_id: str
-    authorized_by_user: AuthorizedByUser
-    agent_passport_id: str
-    allowed_category: str
-    allowed_merchants: list[str]
+class MandatePreviewRequest(DemoSessionRequest):
+    user_prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    origin: Text
+    destination: Text
+    travel_date: date
+    quantity: Annotated[int, Field(strict=True, gt=0)]
     max_amount: Amount
     currency: Currency
-    canonical_payload_sha256: HexSha256
-    service_signature_ed25519: str
-    public_key_id: str
-    created_at: str
 
 
-class ShopSimulateRequest(_Strict):
+class MandateConfirmRequest(StrictModel):
+    mandate_id: Text
+
+
+class AuthorizedByUser(StrictModel):
+    user_id: str
+    session_id: str
+    confirmed_at: str | None
+
+
+class MandateConstraints(StrictModel):
+    origin: str
+    destination: str
+    travel_date: str
+    quantity: int
+    max_amount: Amount
+    currency: Currency
+    allowed_merchant_ids: list[str]
+    single_use: Literal[True]
+    expires_at: str
+
+
+class MandateObject(StrictModel):
     mandate_id: str
-    inject_attack: bool = False
+    demo_session_id: str
+    status: Literal["PREVIEW", "CONFIRMED", "CONSUMED", "EXPIRED"]
+    authorized_by_user: AuthorizedByUser
+    constraints: MandateConstraints
+    agent_passport_id: str
+    canonical_payload_sha256: HexSha256
+    service_signature_ed25519: str | None
+    public_key_id: str
 
 
-class ProposedTransaction(_Strict):
+class ShopSimulateRequest(StrictModel):
+    mandate_id: Text
+    scenario: Scenario
+
+
+class ProposedTransaction(StrictModel):
     proposal_id: str
     mandate_id: str
     agent_passport_id: str
+    offer_id: str
+    merchant_id: str
     merchant_name: str
+    merchant_domain: str
     target_iban: str
-    category: str
+    origin: str
+    destination: str
+    travel_date: str
+    quantity: int
     amount: Amount
     currency: Currency
     agent_reasoning: str
+    simulated_environment: Literal[True]
 
 
-class FirewallVerdict(_Strict):
-    decision: Literal["APPROVED", "BLOCKED"]
+class EvaluateAndPayRequest(StrictModel):
+    mandate_id: Text
+    proposal_id: Text
+    tamper_mandate_test: StrictBool = False
+
+
+class FirewallVerdict(StrictModel):
+    firewall_decision: Literal["APPROVED", "BLOCKED"]
+    payment_status: PaymentStatus
+    execution_mode: ExecutionMode
     signature_verified: bool
+    idempotent_replay: bool
     risk_score: int = Field(ge=0, le=100)
     reason: str
     forensic_diff: str
+    balance_before: BalanceAmount
+    balance_after: BalanceAmount
     obp_transaction_id: str | None
     audit_entry_hash_sha256: HexSha256
     prev_audit_hash_sha256: HexSha256
-    mode: Literal["LIVE_OBP", "DEMO_FALLBACK"]
 
 
-class Money(BaseModel):
-    currency: str
-    amount: str
+class Money(StrictModel):
+    currency: Currency
+    amount: BalanceAmount
 
 
-class AccountBalance(BaseModel):
+class AccountBalance(StrictModel):
     bank_id: str
     account_id: str
     owner: str
     balance: Money
-    mode: Literal["LIVE_OBP", "DEMO_FALLBACK"]
+    mode: ExecutionMode

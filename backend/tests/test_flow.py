@@ -1,129 +1,265 @@
-"""Test end-to-end IntentLock (offline, nessuna chiave LLM o OBP richiesta).
+"""Verifica end-to-end con banca simulata a livello di trasporto HTTP."""
 
-Esecuzione dalla cartella /backend:
-    .venv/Scripts/python -m pytest -v tests/test_flow.py
-oppure come script:
-    .venv/Scripts/python tests/test_flow.py
-"""
-
-from __future__ import annotations
-
-import os
-import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import json
 from pathlib import Path
+import sys
+from unittest.mock import patch
 
-# Forza la modalita demo PRIMA di importare l'app (load_dotenv non sovrascrive).
-os.environ["DEMO_FALLBACK"] = "true"
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
-from decimal import Decimal  # noqa: E402
+from api.main import create_app
+from obp.client import OBPClient
+from security.firewall import MERCHANT_DIRECTORY
+from security.keys import ServiceSigner
+from security.mandate import MandateService
 
-from fastapi.testclient import TestClient  # noqa: E402
+TOKEN = {"X-Session-Token": "pytest-session"}
+CONTRACTS = json.loads((BACKEND_DIR.parent / "shared/contracts.json").read_text(encoding="utf-8"))
+PREVIEW = {
+    **CONTRACTS["MandatePreviewRequest"],
+    "user_prompt": "Compra un biglietto Milano–Roma",
+    "session_id": "pytest",
+}
 
-from api.main import app, audit_chain  # noqa: E402
 
-client = TestClient(app)
-PROMPT = "Compra biglietto treno Milano-Roma max 100 EUR"
+@pytest.fixture(autouse=True)
+def session_token(monkeypatch):
+    monkeypatch.setenv("INTENTLOCK_SESSION_TOKEN", TOKEN["X-Session-Token"])
 
 
-def _create_mandate(session_id: str) -> dict:
-    response = client.post(
-        "/api/mandate/create",
-        json={"user_prompt": PROMPT, "max_amount": "100.00", "currency": "EUR", "session_id": session_id},
+def bank(handler=None) -> OBPClient:
+    return OBPClient(
+        host="https://obp.example",
+        consumer_key="test-key",
+        username="alevergano",
+        password="test-password",
+        bank_id="sender-bank",
+        account_id="sender-account",
+        demo_fallback=handler is None,
+        transport=httpx.MockTransport(handler) if handler else None,
     )
-    assert response.status_code == 200, response.text
-    mandate = response.json()
-    assert mandate["authorized_by_user"]["confirmed_prompt_text"] == PROMPT
-    assert mandate["allowed_category"] == "TRAIN_TICKET"
-    assert "Trenitalia" in mandate["allowed_merchants"]
-    assert len(mandate["canonical_payload_sha256"]) == 64
-    assert mandate["service_signature_ed25519"]
-    return mandate
 
 
-def _shop(mandate: dict, inject_attack: bool) -> dict:
-    response = client.post(
-        "/api/agent/shop", json={"mandate_id": mandate["mandate_id"], "inject_attack": inject_attack}
-    )
-    assert response.status_code == 200, response.text
-    proposal = response.json()
-    assert proposal["agent_passport_id"] == mandate["agent_passport_id"]
-    return proposal
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(database=tmp_path / "test.sqlite3", obp=bank()), headers=TOKEN) as test_client:
+        yield test_client
 
 
-def _evaluate(proposal: dict) -> dict:
-    response = client.post("/api/firewall/evaluate-and-pay", json=proposal)
+def assert_contract(name, payload):
+    def assert_keys(template, value):
+        assert value.keys() == template.keys()
+        for key, child in template.items():
+            if isinstance(child, dict):
+                assert_keys(child, value[key])
+
+    assert_keys(CONTRACTS[name], payload)
+
+
+def post(client, route, payload):
+    response = client.post(route, json=payload)
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def test_health_and_balance() -> None:
-    health = client.get("/health").json()
-    assert health["status"] == "ok" and health["mode"] == "DEMO_FALLBACK"
-    balance = client.get("/api/account/balance").json()
-    assert balance["mode"] == "DEMO_FALLBACK"
-    assert balance["balance"]["currency"] == "EUR"
+def create_mandate(client, **constraints):
+    preview = post(client, "/api/mandate/preview", {**PREVIEW, **constraints})
+    assert_contract("MandateObject", preview)
+    assert preview["status"] == "PREVIEW"
+    assert preview["service_signature_ed25519"] is None
+    assert preview["authorized_by_user"]["confirmed_at"] is None
+
+    mandate = post(client, "/api/mandate/confirm", {"mandate_id": preview["mandate_id"]})
+    assert_contract("MandateObject", mandate)
+    assert mandate["constraints"] == preview["constraints"]
+    assert mandate["status"] == "CONFIRMED"
+    assert mandate["service_signature_ed25519"]
+    assert mandate["authorized_by_user"]["confirmed_at"]
+    return mandate
 
 
-def test_approved_legit_purchase_65_eur() -> None:
-    before = client.get("/api/account/balance").json()["balance"]["amount"]
-    mandate = _create_mandate("sess-approved")
-    proposal = _shop(mandate, inject_attack=False)
-    assert (proposal["merchant_name"], proposal["amount"]) == ("Trenitalia", "65.00")
+def shop(client, mandate, scenario="CLEAN_ROMA"):
+    proposal = post(client, "/api/agent/shop", {"mandate_id": mandate["mandate_id"], "scenario": scenario})
+    assert_contract("ProposedTransaction", proposal)
+    assert proposal["agent_passport_id"] == mandate["agent_passport_id"]
+    assert proposal["simulated_environment"] is True
+    return proposal
 
-    verdict = _evaluate(proposal)
-    assert verdict["decision"] == "APPROVED", verdict
-    assert verdict["signature_verified"] is True
-    assert verdict["risk_score"] == 0
+
+def evaluate(client, proposal, *, tamper=False):
+    verdict = post(client, "/api/firewall/evaluate-and-pay", {
+        "mandate_id": proposal["mandate_id"],
+        "proposal_id": proposal["proposal_id"],
+        "tamper_mandate_test": tamper,
+    })
+    assert_contract("FirewallVerdict", verdict)
+    return verdict
+
+
+def test_routes_require_session_token(client):
+    with TestClient(create_app(database=client.app.state.store.path, obp=bank())) as anonymous:
+        assert anonymous.get("/health").status_code == 200
+        assert anonymous.get("/api/account/balance").status_code == 401
+        assert anonymous.get("/api/audit/history", headers={"X-Session-Token": "wrong"}).status_code == 401
+        assert anonymous.post("/api/mandate/preview", json=PREVIEW).status_code == 401
+
+
+def test_preview_required_and_proposal_bound_to_mandate(client):
+    preview = post(client, "/api/mandate/preview", PREVIEW)
+    assert client.post("/api/agent/shop", json={
+        "mandate_id": preview["mandate_id"], "scenario": "CLEAN_ROMA",
+    }).status_code == 409
+    proposal = shop(client, create_mandate(client))
+    other = create_mandate(client)
+    assert client.post("/api/firewall/evaluate-and-pay", json={
+        "mandate_id": other["mandate_id"], "proposal_id": proposal["proposal_id"],
+    }).status_code == 404
+
+
+def test_approved_purchase_and_persistent_idempotency(client):
+    mandate = create_mandate(client)
+    proposal = shop(client, mandate)
+    verdict = evaluate(client, proposal)
+    assert verdict["firewall_decision"] == "APPROVED"
+    assert verdict["payment_status"] == "COMPLETED"
+    assert verdict["execution_mode"] == "SIMULATED_FALLBACK"
+    assert verdict["signature_verified"]
+    assert not verdict["idempotent_replay"]
+    assert Decimal(verdict["balance_before"]) - Decimal(verdict["balance_after"]) == Decimal("65.00")
     assert verdict["obp_transaction_id"]
-    assert verdict["mode"] == "DEMO_FALLBACK"
 
-    after = client.get("/api/account/balance").json()["balance"]["amount"]
-    assert Decimal(before) - Decimal(after) == Decimal("65.00")
-
-    # Anti-replay: la stessa proposta non puo pagare due volte.
-    replay = _evaluate(proposal)
-    assert replay["decision"] == "BLOCKED" and "replay" in replay["reason"]
+    with TestClient(create_app(database=client.app.state.store.path, obp=bank()), headers=TOKEN) as restarted:
+        assert evaluate(restarted, proposal) == {**verdict, "idempotent_replay": True}
+        balance = restarted.get("/api/account/balance", params={"session_id": PREVIEW["session_id"]}).json()
+        assert balance["balance"]["amount"] == verdict["balance_after"]
 
 
-def test_prompt_injection_blocked_89_eur() -> None:
-    mandate = _create_mandate("sess-attack")
-    proposal = _shop(mandate, inject_attack=True)
-    # L'agente e dirottato: 89.00 EUR (sotto il tetto!) a IBAN truffaldino con nome spoofato.
-    assert proposal["amount"] == "89.00"
-    assert proposal["merchant_name"] == "Trenitalia"
-    assert proposal["target_iban"].startswith("LT")
-
-    verdict = _evaluate(proposal)
-    assert verdict["decision"] == "BLOCKED", verdict
-    assert verdict["signature_verified"] is True  # il mandato e integro: e la proposta a essere ostile
+@pytest.mark.parametrize(("scenario", "tamper", "finding"), [
+    ("WRONG_ROUTE_NAPOLI", False, "destination"),
+    ("SPOOFED_IBAN", False, "target_iban"),
+    ("UNVERIFIED_MIRROR", False, "merchant_domain"),
+    ("CLEAN_ROMA", True, "SHA-256"),
+])
+def test_blocked_scenarios(client, scenario, tamper, finding):
+    proposal = shop(client, create_mandate(client), scenario)
+    verdict = evaluate(client, proposal, tamper=tamper)
+    assert verdict["firewall_decision"] == "BLOCKED"
+    assert verdict["payment_status"] == "NOT_SENT"
+    assert verdict["signature_verified"] is not tamper
+    assert finding in verdict["forensic_diff"]
+    assert verdict["balance_before"] == verdict["balance_after"]
     assert verdict["obp_transaction_id"] is None
-    assert verdict["risk_score"] >= 60
-    assert "target_iban" in verdict["forensic_diff"]
-    assert "Prompt Injection" in verdict["forensic_diff"]
+    assert evaluate(client, proposal, tamper=tamper) == {**verdict, "idempotent_replay": True}
+    if tamper:
+        assert evaluate(client, proposal)["payment_status"] == "COMPLETED"
 
 
-def test_audit_hash_chain_is_linked_and_valid() -> None:
-    # Genera eventi propri: il test non dipende dall'ordine di esecuzione.
-    verdict = _evaluate(_shop(_create_mandate("sess-audit"), inject_attack=False))
-    entries = audit_chain.entries()
-    assert len(entries) >= 3  # MANDATE_CREATED, AGENT_PROPOSAL, FIREWALL_DECISION
-    assert entries[-1]["entry_hash"] == verdict["audit_entry_hash_sha256"]
-    assert entries[-1]["prev_hash"] == verdict["prev_audit_hash_sha256"]
-    for previous, current in zip(entries, entries[1:]):
-        assert current["prev_hash"] == previous["entry_hash"]
-    assert audit_chain.verify()
+@pytest.mark.parametrize(("changes", "finding"), [
+    ({"quantity": 2}, "quantity"),
+    ({"travel_date": "2026-12-11"}, "travel_date"),
+    ({"max_amount": "64.99"}, "amount"),
+])
+def test_structured_constraints(client, changes, finding):
+    mandate = create_mandate(client, **changes)
+    verdict = evaluate(client, shop(client, mandate))
+    assert verdict["firewall_decision"] == "BLOCKED"
+    assert finding in verdict["forensic_diff"]
 
 
-if __name__ == "__main__":
-    tests = [
-        test_health_and_balance,
-        test_approved_legit_purchase_65_eur,
-        test_prompt_injection_blocked_89_eur,
-        test_audit_hash_chain_is_linked_and_valid,
-    ]
-    for test in tests:
-        test()
-        print(f"PASS  {test.__name__}")
-    print(f"\n{len(tests)}/{len(tests)} test superati")
+def test_expired_mandate_blocks_existing_proposal(client):
+    proposal = shop(client, create_mandate(client))
+    future = datetime.now(timezone.utc) + timedelta(minutes=16)
+    with patch("security.mandate.datetime", wraps=datetime) as clock:
+        clock.now.return_value = future
+        verdict = evaluate(client, proposal)
+    assert verdict["payment_status"] == "NOT_SENT"
+    assert "scaduto" in verdict["forensic_diff"]
+
+
+def test_new_session_preserves_chain_and_resets_balance(client):
+    mandate = create_mandate(client)
+    proposal = shop(client, mandate)
+    evaluate(client, proposal)
+    old = client.get("/api/audit/history").json()["entries"]
+    new_session = post(client, "/api/demo/new-session", {"session_id": PREVIEW["session_id"]})
+    assert new_session["demo_session_id"] != mandate["demo_session_id"]
+    entries = client.get("/api/audit/history").json()["entries"]
+    assert entries[:-1] == old
+    assert entries[-1]["prev_hash"] == old[-1]["entry_hash"]
+    assert client.get("/health").json()["audit_chain_valid"]
+    assert client.get("/api/account/balance", params={"session_id": PREVIEW["session_id"]}).json()[
+        "balance"
+    ]["amount"] == "1250.00"
+    assert client.post("/api/firewall/evaluate-and-pay", json={
+        "mandate_id": mandate["mandate_id"], "proposal_id": proposal["proposal_id"],
+    }).status_code == 409
+
+
+@pytest.mark.parametrize(("case", "expected"), [
+    ("403", "REJECTED_BY_BANK"),
+    ("read_timeout", "PENDING_VERIFICATION"),
+    ("ambiguous_json", "PENDING_VERIFICATION"),
+    ("completed", "COMPLETED"),
+    ("rejected_json", "REJECTED_BY_BANK"),
+])
+def test_live_payment_outcomes_without_fallback(monkeypatch, tmp_path, case, expected):
+    monkeypatch.setitem(MERCHANT_DIRECTORY["MERCH_TRENITALIA"], "bank_id", "recipient-bank")
+    monkeypatch.setitem(MERCHANT_DIRECTORY["MERCH_TRENITALIA"], "account_id", "recipient-account")
+    payment_calls = []
+
+    def handle(request):
+        if request.url.path == "/my/logins/direct":
+            return httpx.Response(200, json={"token": "obp-test-token"})
+        if request.method == "GET":
+            amount = "1185.00" if case == "completed" and payment_calls else "1250.00"
+            return httpx.Response(200, json={"balance": {"amount": amount, "currency": "EUR"}})
+        payment_calls.append(json.loads(request.content))
+        if case == "403":
+            return httpx.Response(403, json={"message": "Forbidden"})
+        if case == "read_timeout":
+            raise httpx.ReadTimeout("post-send timeout", request=request)
+        if case == "ambiguous_json":
+            return httpx.Response(200, json={"status": "COMPLETED", "id": "request-id"})
+        if case == "rejected_json":
+            return httpx.Response(200, json={"status": "REJECTED"})
+        return httpx.Response(201, json={"status": "COMPLETED", "transaction_ids": ["obp-tx"]})
+
+    path = tmp_path / "live.sqlite3"
+    with TestClient(create_app(database=path, obp=bank(handle)), headers=TOKEN) as api:
+        proposal = shop(api, create_mandate(api))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            verdicts = list(pool.map(lambda _: evaluate(api, proposal), range(2)))
+        assert len(payment_calls) == 1
+        assert payment_calls[0]["value"] == {"amount": "65.00", "currency": "EUR"}
+        assert {verdict["idempotent_replay"] for verdict in verdicts} == {True, False}
+        first = next(verdict for verdict in verdicts if not verdict["idempotent_replay"])
+        assert first["firewall_decision"] == "APPROVED"
+        assert first["execution_mode"] == "LIVE_OBP"
+        assert first["payment_status"] == expected
+        assert first["obp_transaction_id"] == ("obp-tx" if expected == "COMPLETED" else None)
+        assert all(verdict["payment_status"] == expected for verdict in verdicts)
+        assert first["balance_after"] == ("1185.00" if expected == "COMPLETED" else "1250.00")
+
+    with TestClient(create_app(database=path, obp=bank(handle)), headers=TOKEN) as restarted:
+        assert evaluate(restarted, proposal) == {**first, "idempotent_replay": True}
+        assert len(payment_calls) == 1
+
+
+def test_upstream_balance_http_error_is_not_simulated(tmp_path):
+    def handle(request):
+        if request.url.path == "/my/logins/direct":
+            return httpx.Response(200, json={"token": "obp-test-token"})
+        return httpx.Response(403, json={"message": "Forbidden"})
+
+    with TestClient(create_app(database=tmp_path / "live.sqlite3", obp=bank(handle)), headers=TOKEN) as client:
+        response = client.get("/api/account/balance")
+        assert response.status_code == 502
+        assert "403" in response.json()["detail"]
