@@ -23,6 +23,6 @@ class ShoppingAgent:
             "proposal_id": f"prp_{uuid4().hex}",
             "mandate_id": mandate["mandate_id"],
             "agent_passport_id": mandate["agent_passport_id"],
-            "agent_reasoning": f"Scenario simulato {scenario}, offerta {offer.offer_id}.",
+            "agent_reasoning": f"Simulated scenario {scenario}, offer {offer.offer_id}.",
             "simulated_environment": True,
         }

@@ -26,19 +26,19 @@ def _reject_floats(value: Any, path: str = "$") -> None:
         return
     if isinstance(value, float):
         raise CanonicalizationError(
-            f"{path}: i float non sono ammessi, usa stringhe decimali (es. \"100.00\")"
+            f"{path}: floats are not allowed, use decimal strings (e.g. \"100.00\")"
         )
     if isinstance(value, dict):
         for key, item in value.items():
             if not isinstance(key, str):
-                raise CanonicalizationError(f"{path}: chiave non stringa {key!r}")
+                raise CanonicalizationError(f"{path}: non-string key {key!r}")
             _reject_floats(item, f"{path}.{key}")
         return
     if isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
             _reject_floats(item, f"{path}[{index}]")
         return
-    raise CanonicalizationError(f"{path}: tipo non serializzabile {type(value).__name__}")
+    raise CanonicalizationError(f"{path}: non-serializable type {type(value).__name__}")
 
 
 def canonicalize(payload: Any) -> bytes:

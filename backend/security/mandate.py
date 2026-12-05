@@ -25,7 +25,7 @@ class MandateService:
 
     def preview(self, request: dict, user_id: str, demo_session_id: str) -> dict:
         if Decimal(request["max_amount"]) <= 0:
-            raise ValueError("Il tetto di spesa deve essere positivo.")
+            raise ValueError("The spending limit must be positive.")
         mandate = {
             "mandate_id": f"mnd_{uuid4().hex}",
             "demo_session_id": demo_session_id,
@@ -80,11 +80,11 @@ def verify_mandate(mandate: dict, keyring: TrustedKeyRing) -> MandateVerificatio
     try:
         canonical = canonicalize(signed_payload(mandate))
     except ValueError as exc:
-        return MandateVerification(False, f"Mandato non canonicalizzabile: {exc}")
+        return MandateVerification(False, f"Mandate cannot be canonicalized: {exc}")
     if sha256_hex(canonical) != mandate["canonical_payload_sha256"]:
-        return MandateVerification(False, "Hash SHA-256 del mandato non corrispondente.")
+        return MandateVerification(False, "Mandate SHA-256 hash does not match.")
     if not keyring.verify(
         mandate["public_key_id"], canonical, mandate["service_signature_ed25519"] or "",
     ):
-        return MandateVerification(False, "Firma Ed25519 non valida o chiave non fidata.")
-    return MandateVerification(True, "Firma Ed25519 verificata.")
+        return MandateVerification(False, "Invalid Ed25519 signature or untrusted key.")
+    return MandateVerification(True, "Ed25519 signature verified.")

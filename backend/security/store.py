@@ -90,14 +90,14 @@ _DOCUMENT_TABLES = frozenset({"mandates", "proposals", "verdicts"})
 
 def load_document(db: sqlite3.Connection, table: str, identifier: str) -> dict | None:
     if table not in _DOCUMENT_TABLES:
-        raise ValueError(f"Tabella sconosciuta: {table}")
+        raise ValueError(f"Unknown table: {table}")
     row = db.execute(f"SELECT payload FROM {table} WHERE id = ?", (identifier,)).fetchone()
     return json.loads(row[0]) if row else None
 
 
 def save_document(db: sqlite3.Connection, table: str, identifier: str, payload: dict) -> None:
     if table not in _DOCUMENT_TABLES:
-        raise ValueError(f"Tabella sconosciuta: {table}")
+        raise ValueError(f"Unknown table: {table}")
     db.execute(
         f"INSERT INTO {table} VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
         (identifier, json.dumps(payload)),

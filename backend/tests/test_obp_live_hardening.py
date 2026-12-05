@@ -94,7 +94,7 @@ def test_missing_merchant_account_is_a_structured_error_before_sending(tmp_path,
             "mandate_id": proposal["mandate_id"], "proposal_id": proposal["proposal_id"],
         })
     assert response.status_code == 502
-    assert "beneficiario" in response.json()["detail"]
+    assert "Beneficiary" in response.json()["detail"]
     assert calls == []
 
 

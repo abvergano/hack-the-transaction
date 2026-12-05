@@ -186,7 +186,7 @@ def test_expired_mandate_blocks_existing_proposal(client):
         clock.now.return_value = future
         verdict = evaluate(client, proposal)
     assert verdict["payment_status"] == "NOT_SENT"
-    assert "scaduto" in verdict["forensic_diff"]
+    assert "expired" in verdict["forensic_diff"]
 
 
 def test_new_session_preserves_chain_and_resets_balance(client):
