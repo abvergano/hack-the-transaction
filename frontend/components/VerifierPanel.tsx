@@ -1,7 +1,10 @@
+import { useMemo, type ReactNode } from "react";
 import type { Mode } from "@/lib/api";
 import type { FirewallVerdict, MandateObject, PaymentStatus, ProposedTransaction } from "@/lib/contracts";
+import { sha256Hex } from "@/lib/crypto";
 import { formatAmount, fromCents, toSignedCents } from "@/lib/format";
-import { compareProposal } from "@/lib/verifier";
+import { canonicalMandatePayload, compareProposal } from "@/lib/verifier";
+import { Seal, SealPlaceholder } from "./Seal";
 import {
   ActionButton,
   Column,
@@ -366,6 +369,79 @@ function Balance({ verdict, currency }: { verdict: FirewallVerdict; currency: st
   );
 }
 
+function SealSlot({ caption, hash, children }: { caption: string; hash: string | null; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      {children}
+      <span className="text-xs leading-tight text-ink-soft">{caption}</span>
+      <code className="font-mono text-xs leading-tight text-ink">{hash ? hash.slice(0, 8) : "—"}</code>
+    </div>
+  );
+}
+
+/**
+ * Sigillo firmato accanto a quello dei byte che il verificatore ha ricevuto. Firma valida: il
+ * verificatore ha ricalcolato lo stesso SHA-256, quindi lo stesso sigillo. Nel test del mandato
+ * alterato il secondo sigillo viene dall'hash del mandato con single_use a false, calcolato qui
+ * nel browser (il backend non restituisce l'hash ricalcolato); per altri rifiuti nessun sigillo.
+ */
+function SealCheck({
+  mandate,
+  verdict,
+  tamperTest,
+}: {
+  mandate: MandateObject;
+  verdict: FirewallVerdict;
+  tamperTest: boolean;
+}) {
+  const signed = mandate.canonical_payload_sha256;
+  const valid = verdict.signature_verified;
+  const altered = useMemo(
+    () =>
+      valid || !tamperTest
+        ? null
+        : sha256Hex(canonicalMandatePayload({ ...mandate, constraints: { ...mandate.constraints, single_use: false } })),
+    [valid, tamperTest, mandate],
+  );
+  const received = valid ? signed : altered;
+
+  return (
+    <figure className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <div className="flex shrink-0 items-start gap-2">
+        <SealSlot caption="You signed" hash={signed}>
+          <Seal hash={signed} microtext={false} bold className="size-22" />
+        </SealSlot>
+        <span
+          aria-hidden="true"
+          className={`font-wide mt-7 text-[2.25rem] leading-none font-black ${valid ? "text-pass" : "text-block"}`}
+        >
+          {valid ? "=" : "≠"}
+        </span>
+        <SealSlot caption="Verifier received" hash={received}>
+          {received ? (
+            <Seal hash={received} tone={valid ? "seal" : "block"} animate microtext={false} bold className="size-22" />
+          ) : (
+            <SealPlaceholder className="size-22 border-block text-block">Rejected</SealPlaceholder>
+          )}
+        </SealSlot>
+      </div>
+      <figcaption className="min-w-[13rem] flex-1 text-[0.9375rem] leading-snug">
+        {valid ? (
+          "Same bytes, same seal: the Ed25519 signature checks out."
+        ) : altered ? (
+          <>
+            <strong className="font-semibold text-block">One field changed, the whole seal changed.</strong>{" "}
+            <code className="font-mono text-[0.8125rem]">single_use</code> went from true to false, so the signature no
+            longer matches. <span className="text-ink-soft">Altered seal computed in your browser.</span>
+          </>
+        ) : (
+          <strong className="font-semibold text-block">The verifier rejected the Ed25519 signature on these bytes.</strong>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
 const STAMP: Record<Outcome, string> = {
   completed: "border-pass text-pass",
   unconfirmed: "border-ink text-ink",
@@ -380,12 +456,14 @@ function Verdict({
   onResend,
   resending,
   disabled,
+  tamperTest,
 }: {
   verdict: FirewallVerdict;
   proposal: ProposedTransaction;
   mandate: MandateObject;
   mode: Mode;
   onResend: () => void;
+  tamperTest: boolean;
   resending: boolean;
   disabled: boolean;
 }) {
@@ -417,19 +495,22 @@ function Verdict({
         <h3 id="firewall-title" className="text-sm font-semibold">
           Firewall decision
         </h3>
-        {/* Pagamento completato: l'esito sale accanto al timbro, così resta sopra la piega anche in ?pitch. */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <p
-          className={`stamp font-wide rounded-[4px] border-4 border-double px-4 py-2 text-[2.25rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
-        >
-          {outcome === "blocked" ? "Blocked" : "Approved"}
-        </p>
-        {outcome === "completed" && (
-          <p>
-            <span className="sr-only">Payment: </span>
-            {pill}
-          </p>
-        )}
+        <div className="flex flex-col items-start gap-5">
+          {/* Pagamento completato: l'esito sale accanto al timbro, così resta sopra la piega anche in ?pitch. */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <p
+              className={`stamp font-wide mt-1 rounded-[4px] border-[5px] border-double px-4 py-2.5 text-[2.5rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
+            >
+              {outcome === "blocked" ? "Blocked" : "Approved"}
+            </p>
+            {outcome === "completed" && (
+              <p>
+                <span className="sr-only">Payment: </span>
+                {pill}
+              </p>
+            )}
+          </div>
+          <SealCheck mandate={mandate} verdict={verdict} tamperTest={tamperTest} />
         </div>
         {outcome === "unconfirmed" && (
           <p className="max-w-[58ch] text-[0.9375rem] leading-snug font-semibold">
@@ -517,9 +598,13 @@ export function VerifierPanel({
   return (
     <Column step={3} title="Payment outcome" actor="Isolated verifier and Open Bank Project" tone="verifier" className={className}>
       {!proposal && (
-        <p className="rounded-[4px] border border-dashed border-rule px-4 py-6 text-[0.9375rem] text-ink-soft">
-          When the agent proposes a payment, verify it here before it reaches the bank.
-        </p>
+        <div className="flex items-center gap-5 rounded-[4px] border border-dashed border-rule px-4 py-5">
+          <SealPlaceholder className="size-24 shrink-0">Seal check</SealPlaceholder>
+          <p className="max-w-[34ch] text-[0.9375rem] leading-snug text-ink-soft">
+            When the agent proposes a payment, the verifier recomputes the mandate&apos;s seal here and checks it
+            before anything reaches the bank.
+          </p>
+        </div>
       )}
 
       {proposal && !verdict && (
@@ -550,6 +635,7 @@ export function VerifierPanel({
             onResend={onVerify}
             resending={busy}
             disabled={disabled}
+            tamperTest={tamperTest}
           />
         )}
       </div>

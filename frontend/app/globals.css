@@ -19,8 +19,14 @@
   --color-pass-wash: #d8eee2;
   --color-block: #b8231a;
   --color-block-wash: #f9e0dc;
+  --color-block-soft: #de8a82;
   /* Solo per il nastro di cautela degli esiti non confermati: mai per il testo. */
   --color-caution: #f2b705;
+
+  /* Inchiostro calcografico del sigillo Ed25519: né verde né rosso, non anticipa il verdetto. */
+  --color-seal: #4b3a8f;
+  --color-seal-soft: #8f80cc;
+  --color-seal-wash: #e6e2f3;
 }
 
 @theme inline {
@@ -95,10 +101,35 @@ html:has([data-pitch]) {
   );
 }
 
-/* Unico momento animato della pagina: il timbro del verdetto. */
+/* Timbro del verdetto: inchiostro premuto a mano, con la grana della gomma. */
 .stamp {
   transform: rotate(-3deg);
   animation: stamp-press 340ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Il sigillo si inchiostra tratto per tratto quando l'utente firma o il verificatore controlla. */
+.seal-draw .seal-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: seal-ink 1500ms cubic-bezier(0.45, 0.05, 0.2, 1) forwards;
+}
+
+.seal-draw .seal-ring {
+  animation: seal-ring 500ms ease-out 900ms both;
+}
+
+@keyframes seal-ink {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes seal-ring {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes stamp-press {
@@ -113,7 +144,14 @@ html:has([data-pitch]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stamp {
+  .stamp,
+  .seal-draw .seal-ring {
     animation: none;
+  }
+
+  .seal-draw .seal-line {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
   }
 }

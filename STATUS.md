@@ -27,6 +27,7 @@
 - [ ] Compilazione completa `pitch/slides.md` (Slide 5 esito OBP live; Slide 6 team AMMG, link GitHub e deploy Vercel `hack-the-transaction-frontend`).
 - [ ] Allineamento `pitch/outline.md` passo 4 (manomissione `single_use = False` su payload firmato Ed25519 al posto del tetto a 1.000 €).
 - [ ] Audit locale con Codex CLI prima della PR verso `main`.
+- [x] Sigillo crittografico (branch `feat/ui-crypto-seal`): sigillo guilloché derivato dallo SHA-256 del mandato (riquadro 1), confronto sigillo firmato vs ricevuto accanto al timbro (riquadro 3), "Nuova Sessione Demo" riporta lo scenario su Napoli. Solo `/frontend`, nessun contratto toccato.
 
 ### Regia — Alessandro (`abvergano`, `/docs`, `/shared`, root & merge)
 - [ ] Test end-to-end contro sandbox OBP reale (`DEMO_FALLBACK=false`) con credenziali `.env`.
