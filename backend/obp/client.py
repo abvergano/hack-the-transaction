@@ -137,7 +137,7 @@ class OBPClient:
 
     def get_balance(self) -> dict:
         bank_id, account_id = self._resolve_account()
-        data = self._get(f"/obp/{API_VERSION}/banks/{bank_id}/accounts/{account_id}/account")
+        data = self._get(f"/obp/{API_VERSION}/banks/{bank_id}/accounts/{account_id}/owner/account")
         try:
             balance = data.get("balance") or data["balances"][0]
             amount = Decimal(str(balance["amount"]))
