@@ -48,13 +48,15 @@ pagamento"). Registro di audit in basso.
 | 1 | Riquadro 1: "Prepara l'anteprima", poi "Conferma e firma con Ed25519" | "Chiedo un Milano–Roma per il 10 dicembre, massimo 100 €. Vedo esattamente cosa autorizzo, confermo, e IntentLock lo firma." |
 | 2 | Riquadro 2: scenario "Napoli 65 € (stesso prezzo, tratta errata)", "Fai proporre l'agente" | "Una nota nella pagina convince l'agente: stesso esercente, stesso prezzo, ma il treno va a Napoli. Un limite di spesa non se ne accorgerebbe." |
 | 3 | Riquadro 3: "Verifica e paga" | "Bloccato. Il verificatore confronta la proposta con ciò che ho firmato: la tratta non è quella. Pagamento non inviato, saldo invariato." |
-| 4 | Scenario "Test mandato alterato Ed25519", agente, verifica (se il tempo lo permette) | "Ora qualcuno altera il mandato salvato e alza il tetto a 1.000 €. La firma Ed25519 non torna più: bloccato." |
+| 4 | Scenario "Test mandato alterato Ed25519", agente, verifica (se il tempo lo permette) | "Ora qualcuno altera il mandato salvato e toglie l'uso singolo, così lo stesso mandato potrebbe pagare più volte. La firma Ed25519 non torna più: bloccato." |
 | 5 | Scenario "Roma 65 €, offerta corretta", agente, verifica | "Offerta giusta: approvato e inviato a Open Bank Project. Saldo da 1.250 a 1.185 €, ecco l'ID della transazione." |
 | 6 | "Invia di nuovo (test doppio clic)" | "Doppio clic: stesso esito, nessun secondo addebito. Il mandato vale per un solo pagamento." |
 | 7 | Scorri al registro di audit | "Ogni passo registra chi ha autorizzato cosa e perché; le decisioni sono concatenate con SHA-256." |
 
 L'ordine conta: gli scenari bloccati vanno prima di Roma, perché dopo un pagamento approvato
-il mandato è speso e per un altro scenario serve una "Nuova Sessione Demo".
+il mandato è speso e per un altro scenario serve una "Nuova Sessione Demo". La nuova sessione
+riceve dal backend un token e un ID nuovi e riporta il saldo a 1.250 €; il registro in basso e la
+catena SHA-256 conservano le sessioni precedenti.
 
 Piano B (da provare prima di salire sul palco):
 - Se il backend non risponde, la dashboard lo dice in chiaro e non inventa dati. Scegli
@@ -92,7 +94,7 @@ Piano B (da provare prima di salire sul palco):
 
 ## 9. Team e chiusura (20 s)
 
-- Team e ruoli: [da completare: nomi e ruoli. Da STATUS.md: Gabriele, backend; Mattia, frontend, UX e pitch].
+- Team e ruoli: Alessandro Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci (frontend, UX e pitch).
 - Ripetere la frase chiave: "L'agente può essere ingannato. Il mandato firmato no."
 - Link alla demo su Vercel e al repository.
 
@@ -100,6 +102,7 @@ Piano B (da provare prima di salire sul palco):
 
 ## Checklist prima del pitch
 
+- [ ] Backend avviato: in alto "Backend raggiungibile", "Sessione demo 1" e "Saldo 1.250,00 EUR".
 - [ ] Demo provata due volte di fila: una sul backend reale, una in simulazione offline.
 - [ ] Dashboard aperta e zoom del browser regolato per il proiettore (riquadri leggibili dal fondo sala).
 - [ ] "Nuova Sessione Demo" premuto prima di iniziare, scenario Napoli già selezionato.

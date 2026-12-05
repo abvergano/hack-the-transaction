@@ -51,9 +51,11 @@ verificatore; la banca dopo il verificatore.
 
 **Sulla slide**
 - Napoli a 65 €: bloccato, saldo invariato.
-- Mandato alterato dopo la firma: firma Ed25519 non valida, bloccato.
+- Mandato alterato dopo la firma (tolto l'uso singolo, così pagherebbe più volte): firma Ed25519
+  non valida, bloccato.
 - Roma a 65 €: approvato, saldo 1.250 → 1.185 €, transazione OBP.
 - Doppio clic: stesso esito, nessun secondo addebito.
+- Nuova Sessione Demo: saldo di nuovo a 1.250 €, lo storico resta nella catena.
 
 **Visual**: gli screenshot dei tre verdetti affiancati (sono anche il piano B se la demo cade).
 
@@ -68,12 +70,14 @@ verificatore; la banca dopo il verificatore.
 - Controlli in ordine: firma, scadenza, uso singolo, tratta, data, importo, dominio e IBAN.
 - Decisione del firewall separata dall'esito della banca: mai un falso "completato".
 - Ogni decisione è concatenata con SHA-256: lo storico non si riscrive.
+- Ogni sessione riceve dal server il suo token: nessun segreto nel browser.
 
 **Visual**: flusso `mandate/preview` → `mandate/confirm` → `agent/shop` →
 `firewall/evaluate-and-pay` → Open Bank Project.
 
 **Note**: crittografia standard (Ed25519, SHA-256, JSON canonico), niente "fidati dell'AI".
-[Confermare dopo il Checkpoint 1 che il pagamento live su OBP funziona.]
+[Da confermare con il Task #7 sulla sandbox OBP reale. Se il pagamento live non passa, dire
+"in demo l'invio a Open Bank Project è simulato", come indica la dashboard.]
 
 ---
 
@@ -82,8 +86,25 @@ verificatore; la banca dopo il verificatore.
 **Sulla slide**
 - Prossimi passi: consenso OBP reale, registro esercenti gestito dalla banca, agenti reali.
 - Per banche e fintech che aprono i pagamenti agli agenti AI. [da validare con mentor/giuria]
-- Team: [nomi e ruoli]. Demo: [link Vercel]. Codice: [link repository].
+- Team: Alessandro Vergano (tech lead), Gabriele Fini (backend), Mattia Vinci (frontend, UX e pitch).
+- Demo: [link Vercel]. Codice: github.com/abvergano/hack-the-transaction
 
 **Visual**: la frase chiave grande; sotto, team e link.
 
 **Note**: chiudi ripetendo la frase chiave, poi fermati.
+
+---
+
+## Slide di riserva (piano B, in coda)
+
+Da mostrare solo se la demo live non parte. Catturale dalla dashboard prima del pitch, con lo
+zoom del proiettore, una per slide.
+
+1. **Napoli 65 €: bloccato.** Riquadro 3 con il timbro "Bloccato", il referto forense aperto sulla
+   tratta (`destination`) e "Saldo invariato".
+2. **Mandato alterato: bloccato.** Riquadro 3 con "Firma Ed25519 del mandato: non valida" e il
+   motivo (uso singolo tolto dopo la firma).
+3. **Roma 65 €: approvato.** Riquadro 3 con il timbro "Approvato", saldo 1.250 → 1.185 € e l'ID
+   della transazione.
+
+**Note**: sulle slide di riserva dichiara che sono screenshot di una prova precedente.

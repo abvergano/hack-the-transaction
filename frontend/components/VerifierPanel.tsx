@@ -261,7 +261,9 @@ export function VerifierPanel({
           {tamperTest && (
             <p className="rounded-[3px] border-l-[3px] border-block bg-block-wash/60 px-3 py-2 text-sm">
               <strong className="font-semibold">Test mandato alterato attivo.</strong> Prima della verifica il mandato
-              salvato viene modificato (tamper_mandate_test): la firma Ed25519 non dovrebbe più tornare.
+              salvato viene modificato (tamper_mandate_test): l&apos;uso singolo viene tolto
+              (<code className="font-mono text-[0.8125rem]">single_use</code> da true a false) e il mandato monouso
+              diventerebbe riutilizzabile. La firma Ed25519 non deve più tornare.
             </p>
           )}
           <ActionButton type="button" tone="verifier" onClick={onVerify} busy={busy} busyLabel="Verifica in corso…" disabled={disabled}>

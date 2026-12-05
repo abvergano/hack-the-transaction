@@ -6,7 +6,7 @@
   2. Allinea `POST /api/mandate/preview` (`MandatePreviewRequest`, togliendo limiti di lunghezza troppo stretti sui campi testuali che causano 422) e `POST /api/mandate/confirm` (`MandateConfirmRequest`) ai contratti in `shared/contracts.json`, leggendo `X-Session-Token` dall'header.
   3. Persisti automaticamente la chiave Ed25519 in `backend/.ed25519_key.b64` se `INTENTLOCK_ED25519_PRIVATE_KEY_B64` non e nel `.env`, cosi i riavvii di `uvicorn` non invalidano le firme esistenti.
   4. Verifica con un test end-to-end completo (new-session -> preview -> confirm -> shop -> evaluate-and-pay -> new-session reset) e lascia `uvicorn` attivo su `http://localhost:8000`.
-- [ ] **Task #6 (Mattia — Frontend & Pitch — Antigravity IDE, solo `/frontend` e `/pitch`):**
+- [x] **Task #6 (Mattia — Frontend & Pitch — Antigravity IDE, solo `/frontend` e `/pitch`):**
   1. Allinea `frontend/lib/api.ts` ai nuovi contratti in `shared/contracts.json` (`SessionCreateRequest` con body `{}`, `SessionCreateResponse` salvando `session_token` e `demo_session_id` nello stato della dashboard, `MandatePreviewRequest`, `MandateConfirmRequest`).
   2. Collega il caricamento iniziale e il pulsante **"Nuova Sessione Demo"** a `POST /api/demo/new-session`: deve adottare il nuovo `session_token` e `demo_session_id` dal backend riportando in live il saldo a `1250.00 €` senza cancellare lo storico precedente.
   3. Allinea il testo descrittivo dello scenario **"Test Mandato Alterato Ed25519"** con l'alterazione reale eseguita dal backend, verifica `npm run build` pulito e completa `/pitch/slides.md`.
