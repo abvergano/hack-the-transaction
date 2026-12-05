@@ -111,25 +111,45 @@ class ZeroTrustFirewall:
         with self._payment_lock:
             return self._evaluate(mandate_id, proposal_id, user_id, tamper_mandate_test, demo_session_id)
 
+    def _load(
+        self, db: sqlite3.Connection, mandate_id: str, proposal_id: str, user_id: str, tamper: bool,
+        demo_session_id: str,
+    ) -> tuple[dict, dict, dict | None]:
+        """Mandato, proposta ed eventuale esito gia registrato (replay)."""
+        mandate = get_mandate(db, mandate_id, user_id, demo_session_id)
+        proposal = load_document(db, "proposals", proposal_id)
+        if mandate is None or proposal is None or proposal["mandate_id"] != mandate_id:
+            raise NotFound
+        existing = (
+            load_document(db, "verdicts", f"{mandate_id}:{proposal_id}:{tamper}")
+            or load_document(db, "verdicts", mandate_id)
+        )
+        return mandate, proposal, existing
+
     def _evaluate(
         self, mandate_id: str, proposal_id: str, user_id: str, tamper: bool, demo_session_id: str,
     ) -> dict:
-        with self._store.transaction() as db:
-            mandate = get_mandate(db, mandate_id, user_id, demo_session_id)
-            proposal = load_document(db, "proposals", proposal_id)
-            if mandate is None or proposal is None or proposal["mandate_id"] != mandate_id:
-                raise NotFound
+        live = self._obp.mode == LIVE_OBP
+        live_balance = payment_request = None
+        if live:
+            # OBP si interroga fuori dalla transazione: BEGIN IMMEDIATE blocca il DB a ogni altra richiesta.
+            with self._store.transaction() as db:
+                existing = self._load(db, mandate_id, proposal_id, user_id, tamper, demo_session_id)[2]
+            if existing is None:
+                live_balance = self._obp.get_balance()["balance"]["amount"]
+                payment_request = self._obp.prepare_payment()
 
-            blocked_key = f"{mandate_id}:{proposal_id}:{tamper}"
-            blocked = load_document(db, "verdicts", blocked_key)
-            existing = blocked or load_document(db, "verdicts", mandate_id)
+        with self._store.transaction() as db:
+            mandate, proposal, existing = self._load(
+                db, mandate_id, proposal_id, user_id, tamper, demo_session_id,
+            )
             if existing is not None:
                 return {**existing, "idempotent_replay": True}
 
+            blocked_key = f"{mandate_id}:{proposal_id}:{tamper}"
             signature_verified, findings = self._check(mandate, proposal, tamper)
-            live = self._obp.mode == LIVE_OBP
             if live:
-                balance = self._obp.get_balance()["balance"]["amount"]
+                balance = live_balance
             else:
                 cents = demo_balance(db, mandate["demo_session_id"])
                 balance = format_cents(cents)
@@ -166,7 +186,6 @@ class ZeroTrustFirewall:
             merchant = MERCHANT_DIRECTORY[proposal["merchant_id"]]
             if not (merchant["bank_id"] and merchant["account_id"]):
                 raise OBPError("Beneficiary OBP account not configured.")
-            payment_request = self._obp.prepare_payment()
             # L'esito provvisorio viene salvato prima del POST, anche in caso di riavvio.
             self._record(db, mandate_id, mandate, proposal, {
                 **verdict,

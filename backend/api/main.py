@@ -157,9 +157,12 @@ def create_app(
             }
 
     @router.get("/audit/history")
-    def audit_history() -> dict:
+    def audit_history(demo_id: DemoSession) -> dict:
+        # Solo le voci della sessione del token: prompt e vincoli delle altre sessioni non escono.
         with app.state.store.transaction() as db:
-            return {"entries": audit.entries(db)}
+            return {"entries": [
+                entry for entry in audit.entries(db) if entry["data"].get("demo_session_id") == demo_id
+            ]}
 
     @router.post("/mandate/preview", response_model=MandateObject)
     def preview_mandate(request: MandatePreviewRequest, demo_id: DemoSession) -> dict:
