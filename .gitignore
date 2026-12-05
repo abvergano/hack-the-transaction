@@ -6,3 +6,5 @@ dist/
 .next/
 __pycache__/
 *.pyc
+backend/.ed25519_key.b64
+backend/intentlock.sqlite3
