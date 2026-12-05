@@ -16,3 +16,8 @@ Separa esplicitamente 3 attori e 3 stati:
 - **Idempotenza Monouso:** Ogni `mandate_id` consente al massimo un invio a OBP; richieste duplicate restituiscono l'esito gia salvato.
 - **Sessioni Demo & Hash-Chain:** `/api/demo/new-session` apre una nuova `demo_session_id` pulita conservando le sessioni precedenti nella hash-chain SHA-256.
 - **Protezione Rotte:** Le rotte operative richiedono header `X-Session-Token` valido.
+
+## 4. Decisione Architetturale Sessione & Chiave Ed25519 (Sprint 3)
+- **Apertura Sessione Pubblica (`POST /api/demo/new-session`):** Accetta body vuoto `{}` (o `{"label": "..."}`) senza richiedere `X-Session-Token` preventivo. Il backend genera un `session_token` univoco + `demo_session_id` nuovo (con saldo iniziale `"1250.00"` EUR e storico sessioni precedenti conservato nella hash-chain SHA-256) e li restituisce al frontend. Nessun segreto va mai in `NEXT_PUBLIC_*`.
+- **Rotte Protette:** Tutte le rotte successive (`/api/account/balance`, `/api/mandate/preview`, `/api/mandate/confirm`, `/api/agent/shop`, `/api/firewall/evaluate-and-pay`, `/api/audit/history`) richiedono l'header `X-Session-Token` emesso da `/api/demo/new-session`.
+- **Persistenza Chiave Ed25519:** Se `INTENTLOCK_ED25519_PRIVATE_KEY_B64` non e impostata nel `.env`, il backend salva la chiave generata al primo avvio in un file locale gitignored (`backend/.ed25519_key.b64`), cosi un riavvio del server non invalida i mandati gia confermati.

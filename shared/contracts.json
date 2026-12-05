@@ -1,4 +1,15 @@
 {
+  "SessionCreateRequest": {
+    "label": "string"
+  },
+  "SessionCreateResponse": {
+    "session_token": "string",
+    "demo_session_id": "string",
+    "user_id": "alevergano",
+    "balance": "1250.00",
+    "currency": "EUR",
+    "execution_mode": "LIVE_OBP | SIMULATED_FALLBACK"
+  },
   "MandatePreviewRequest": {
     "user_prompt": "string",
     "origin": "Milano Centrale",
@@ -6,8 +17,11 @@
     "travel_date": "2026-12-10",
     "quantity": 1,
     "max_amount": "100.00",
-    "currency": "EUR",
-    "session_id": "string"
+    "currency": "EUR"
+  },
+  "MandateConfirmRequest": {
+    "mandate_id": "string",
+    "confirmed_by_user": true
   },
   "MandateObject": {
     "mandate_id": "string",
