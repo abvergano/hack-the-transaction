@@ -39,6 +39,8 @@ type Panel = "mandate" | "agent" | "verify";
 type Busy = "session" | "preview" | "confirm" | "shop" | "verify" | null;
 
 const NO_MOCK_HINT = "No simulated data was used in its place.";
+// Il contratto ammette solo LIVE_OBP e SIMULATED_FALLBACK: in offline il registro dice cosa succede davvero.
+const OFFLINE_EXECUTION = "simulated in browser";
 const PAYMENT_UNKNOWN_HINT =
   "The payment may already have been sent: check the outcome before retrying. With the same mandate the backend must return the stored outcome, with no second charge.";
 
@@ -206,7 +208,7 @@ export function Dashboard() {
         log({
           actor: "system",
           action: "Demo session opened",
-          detail: `${reason} User ${next.userId}, opening balance ${formatAmount(next.openingBalance)} ${next.currency}, execution ${next.executionMode}.`,
+          detail: `${reason} User ${next.userId}, opening balance ${formatAmount(next.openingBalance)} ${next.currency}, execution ${next.mode === "offline" ? OFFLINE_EXECUTION : next.executionMode}.`,
           mode,
           sessionStart: { number, demoSessionId: next.demoSessionId },
         });
@@ -443,7 +445,7 @@ export function Dashboard() {
       log({
         actor: "verifier",
         action: entry.action,
-        detail: `Human mandate from ${mandate.authorized_by_user.user_id}, proposal from agent ${proposal.data.agent_passport_id}${scenario.tamper ? " (tampered mandate test)" : ""}. ${decision.reason} Outcome: ${payment}${decision.obp_transaction_id ? `, transaction ${decision.obp_transaction_id}` : ""}, execution ${decision.execution_mode}.`,
+        detail: `Human mandate from ${mandate.authorized_by_user.user_id}, proposal from agent ${proposal.data.agent_passport_id}${scenario.tamper ? " (tampered mandate test)" : ""}. ${decision.reason} Outcome: ${payment}${decision.obp_transaction_id ? `, transaction ${decision.obp_transaction_id}` : ""}, execution ${sessionRef.current?.mode === "offline" ? OFFLINE_EXECUTION : decision.execution_mode}.`,
         outcome: entry.outcome,
         chain: { prev: decision.prev_audit_hash_sha256, entry: decision.audit_entry_hash_sha256 },
       });
