@@ -91,6 +91,9 @@ Piano B (da provare prima di salire sul palco):
 - Prossimi passi tecnici: consenso OBP reale, registro esercenti gestito dalla banca, agenti
   reali al posto di quelli simulati, più categorie oltre ai treni.
 - Chi lo adotta: banche e fintech che aprono i pagamenti agli agenti AI. allineato ai 5 criteri di valutazione della giuria
+- Dove e a che costo (una frase, dettagli nella slide 7 per le domande): "Si installa dove passano
+  già i pagamenti, in banca o presso un PISP autorizzato. L'infrastruttura costa meno di 150 € al
+  mese per un pilota e frazioni di centesimo a transazione; il costo vero è l'integrazione."
 
 ## 9. Team e chiusura (20 s)
 

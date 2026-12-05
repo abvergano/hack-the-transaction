@@ -123,6 +123,48 @@ eventualmente con un QR code per ciascuno.
 
 ---
 
+## Slide 7 (per le domande). Dove si implementa e quanto costa
+
+Non fa parte dei 5 minuti: tienila pronta per "e nella realtà?". Le cifre sono ordini di grandezza
+da listini pubblici e stime nostre, non preventivi: dillo.
+
+**Sulla slide**
+
+Dove
+- **Dentro la banca, davanti alle API di pagamento.** È la sede naturale: la banca ha già licenza,
+  autenticazione forte e registro dei beneficiari. IntentLock è un servizio in più sul gateway
+  Open Banking, con la chiave di firma nel KMS/HSM della banca.
+- **Presso un PISP o una fintech già autorizzata** che inizia pagamenti per conto di agenti AI.
+- **Non come startup che muove denaro in proprio**: servirebbe l'autorizzazione PSD2 come PISP
+  (capitale iniziale minimo 50.000 €, polizza di responsabilità professionale, istruttoria
+  dell'autorità). Noi vendiamo software a chi la licenza ce l'ha già.
+
+Quanto costa
+| Fase | Infrastruttura | Cosa pesa davvero |
+| --- | --- | --- |
+| Demo di oggi | 0 € (piano gratuito Vercel, sandbox OBP, SQLite) | il nostro tempo |
+| Pilota con una banca | sotto i 150 €/mese: frontend ~20 $/mese a postazione, backend e database gestiti poche decine di euro (stima), chiave in KMS 1 $/mese | 2–3 sviluppatori per circa 3 mesi (stima) per integrazione e registro esercenti |
+| Produzione | cresce con i volumi, resta marginale | test di sicurezza, conformità da fornitore bancario, integrazione col core banking: da quotare con la banca |
+
+- **Costo per transazione: frazioni di centesimo.** Una firma Ed25519, una verifica, una riga di
+  audit. Nel verificatore non c'è nessun modello AI: il costo non cresce con i token.
+
+**Visual**: a sinistra lo schema della slide 3 con il blocco "Verificatore" dentro il perimetro
+della banca; a destra la tabella dei costi.
+
+**Note**:
+- Risposta in una frase: "Si installa dove passano già i pagamenti, cioè in banca o presso un PISP;
+  l'infrastruttura costa meno di un abbonamento software, il costo vero è l'integrazione."
+- Firma in KMS: su AWS una chiave costa 1 $/mese e l'esempio di listino per le firme a curva
+  ellittica è 0,15 $ ogni 10.000 richieste. Ed25519 è supportato da novembre 2025; la tariffa
+  esatta per Ed25519 va confermata sul listino.
+- Open Bank Project è a doppia licenza: AGPL v3 oppure commerciale da TESOBE (prezzo non pubblico).
+  Riguarda la banca che lo ospita, non IntentLock, che ne chiama solo le API.
+- Se chiedono un prezzo di vendita: non l'abbiamo definito. L'ipotesi è una licenza annuale alla
+  banca più una quota per transazione verificata.
+
+---
+
 ## Slide di riserva (piano B, in coda)
 
 Da mostrare solo se la demo live non parte. Catturale dalla dashboard prima del pitch, con lo
