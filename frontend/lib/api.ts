@@ -7,13 +7,17 @@
 import {
   contractViolations,
   type ContractName,
-  type DemoSession,
+  type Currency,
+  type DecimalString,
   type EvaluateAndPayRequest,
+  type ExecutionMode,
   type FirewallVerdict,
   type MandateConfirmRequest,
   type MandateObject,
   type MandatePreviewRequest,
   type ProposedTransaction,
+  type SessionCreateRequest,
+  type SessionCreateResponse,
   type ShopSimulateRequest,
 } from "./contracts";
 import * as offline from "./mock-backend";
@@ -33,11 +37,17 @@ export const OFFLINE_ALLOWED = process.env.NEXT_PUBLIC_DEMO_FALLBACK !== "false"
 
 export type Mode = "live" | "offline";
 
+/** Sessione demo restituita da POST /api/demo/new-session (SessionCreateResponse). */
 export interface Session {
   mode: Mode;
   demoSessionId: string;
-  /** Inviato come X-Session-Token alle rotte operative del backend. */
+  /** Emesso dal backend, inviato come X-Session-Token a tutte le rotte successive. */
   token: string;
+  userId: string;
+  /** Saldo di apertura della sessione ("1250.00"). */
+  openingBalance: DecimalString;
+  currency: Currency;
+  executionMode: ExecutionMode;
 }
 
 const HEALTH_TIMEOUT_MS = 2500;
@@ -187,29 +197,45 @@ async function simulated<T>(endpoint: string, latencyMs: number, run: () => T): 
 
 // --- Rotte -------------------------------------------------------------------
 
-function demoSessionIssues(value: unknown): string[] {
+/** Un token o un id vuoto renderebbero inutilizzabile la sessione: è fuori contratto. */
+function emptySessionFields(value: unknown): string[] {
   const body = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
-  return ["demo_session_id", "session_token"].filter((key) => typeof body[key] !== "string" || !body[key]);
+  return ["session_token", "demo_session_id"]
+    .filter((key) => typeof body[key] === "string" && !(body[key] as string).trim())
+    .map((key) => `${key} vuoto`);
 }
 
-/** POST /api/demo/new-session: nuova sessione pulita, lo storico resta nella hash-chain. */
-export async function openSession(mode: Mode, previous: Session | null): Promise<Session> {
+/**
+ * POST /api/demo/new-session, unica rotta pubblica: body `{}` e nessun X-Session-Token.
+ * Il backend emette token e demo_session_id nuovi con saldo di apertura "1250.00";
+ * le sessioni precedenti restano nella hash-chain SHA-256.
+ */
+export async function openSession(mode: Mode): Promise<Session> {
   const endpoint = "POST /api/demo/new-session";
+  const body: SessionCreateRequest = {};
   const created =
     mode === "offline"
       ? await simulated(endpoint, 250, offline.newSession)
-      : await request<DemoSession>("POST", "/api/demo/new-session", {
-          body: {},
-          token: previous?.mode === "live" ? previous.token : undefined,
-          validate: demoSessionIssues,
+      : await request<SessionCreateResponse>("POST", "/api/demo/new-session", {
+          body,
+          contract: "SessionCreateResponse",
+          validate: emptySessionFields,
         });
-  return { mode, demoSessionId: created.demo_session_id, token: created.session_token };
+  return {
+    mode,
+    demoSessionId: created.demo_session_id,
+    token: created.session_token,
+    userId: created.user_id,
+    openingBalance: created.balance,
+    currency: created.currency,
+    executionMode: created.execution_mode,
+  };
 }
 
 /** POST /api/mandate/preview: anteprima dei vincoli, ancora senza firma. */
 export function previewMandate(session: Session, body: MandatePreviewRequest): Promise<MandateObject> {
   if (session.mode === "offline") {
-    return simulated("POST /api/mandate/preview", 400, () => offline.previewMandate(body));
+    return simulated("POST /api/mandate/preview", 400, () => offline.previewMandate(session.token, body));
   }
   return request("POST", "/api/mandate/preview", { body, token: session.token, contract: "MandateObject" });
 }
@@ -217,7 +243,7 @@ export function previewMandate(session: Session, body: MandatePreviewRequest): P
 /** POST /api/mandate/confirm: l'utente conferma quella versione, il servizio la firma con Ed25519. */
 export function confirmMandate(session: Session, body: MandateConfirmRequest): Promise<MandateObject> {
   if (session.mode === "offline") {
-    return simulated("POST /api/mandate/confirm", 500, () => offline.confirmMandate(body));
+    return simulated("POST /api/mandate/confirm", 500, () => offline.confirmMandate(session.token, body));
   }
   return request("POST", "/api/mandate/confirm", { body, token: session.token, contract: "MandateObject" });
 }
@@ -225,7 +251,7 @@ export function confirmMandate(session: Session, body: MandateConfirmRequest): P
 /** POST /api/agent/shop: l'agente sceglie un'offerta dal catalogo del server. */
 export function proposePurchase(session: Session, body: ShopSimulateRequest): Promise<ProposedTransaction> {
   if (session.mode === "offline") {
-    return simulated("POST /api/agent/shop", 900, () => offline.simulateShop(body));
+    return simulated("POST /api/agent/shop", 900, () => offline.simulateShop(session.token, body));
   }
   return request("POST", "/api/agent/shop", { body, token: session.token, contract: "ProposedTransaction" });
 }
@@ -233,7 +259,7 @@ export function proposePurchase(session: Session, body: ShopSimulateRequest): Pr
 /** POST /api/firewall/evaluate-and-pay: verifica isolata e, se approvato, invio a OBP. */
 export function evaluateAndPay(session: Session, body: EvaluateAndPayRequest): Promise<FirewallVerdict> {
   if (session.mode === "offline") {
-    return simulated("POST /api/firewall/evaluate-and-pay", 1100, () => offline.evaluateAndPay(body));
+    return simulated("POST /api/firewall/evaluate-and-pay", 1100, () => offline.evaluateAndPay(session.token, body));
   }
   return request("POST", "/api/firewall/evaluate-and-pay", {
     body,

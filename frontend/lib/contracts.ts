@@ -8,6 +8,29 @@ export type Currency = "EUR";
 /** Importo come stringa decimale esatta, es. "100.00" (mai float). */
 export type DecimalString = string;
 
+export const EXECUTION_MODES = ["LIVE_OBP", "SIMULATED_FALLBACK"] as const;
+export type ExecutionMode = (typeof EXECUTION_MODES)[number];
+
+/**
+ * Body di POST /api/demo/new-session, unica rotta pubblica (niente X-Session-Token).
+ * Il frontend invia `{}`: `label` è facoltativo.
+ */
+export interface SessionCreateRequest {
+  label?: string;
+}
+
+/** Risposta di POST /api/demo/new-session: `session_token` va in X-Session-Token. */
+export interface SessionCreateResponse {
+  session_token: string;
+  demo_session_id: string;
+  user_id: string;
+  /** Saldo iniziale della nuova sessione demo, "1250.00". */
+  balance: DecimalString;
+  currency: Currency;
+  execution_mode: ExecutionMode;
+}
+
+/** La sessione utente non è nel body: il backend la ricava da X-Session-Token. */
 export interface MandatePreviewRequest {
   user_prompt: string;
   origin: string;
@@ -17,7 +40,12 @@ export interface MandatePreviewRequest {
   quantity: number;
   max_amount: DecimalString;
   currency: Currency;
-  session_id: string;
+}
+
+/** Body di POST /api/mandate/confirm: l'utente conferma quella esatta anteprima. */
+export interface MandateConfirmRequest {
+  mandate_id: string;
+  confirmed_by_user: true;
 }
 
 export const MANDATE_STATUSES = ["PREVIEW", "CONFIRMED", "CONSUMED", "EXPIRED"] as const;
@@ -99,8 +127,6 @@ export const FIREWALL_DECISIONS = ["APPROVED", "BLOCKED"] as const;
 export type FirewallDecision = (typeof FIREWALL_DECISIONS)[number];
 export const PAYMENT_STATUSES = ["COMPLETED", "PENDING_VERIFICATION", "REJECTED_BY_BANK", "NOT_SENT"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
-export const EXECUTION_MODES = ["LIVE_OBP", "SIMULATED_FALLBACK"] as const;
-export type ExecutionMode = (typeof EXECUTION_MODES)[number];
 
 export interface FirewallVerdict {
   firewall_decision: FirewallDecision;
@@ -118,37 +144,16 @@ export interface FirewallVerdict {
   prev_audit_hash_sha256: string;
 }
 
-// ---------------------------------------------------------------------------
-// NON ancora in /shared/contracts.json: proposte del frontend per il Task #3,
-// da formalizzare dal Tech Lead (vedi README, "Punti aperti").
-
-/** Body di POST /api/mandate/confirm. */
-export interface MandateConfirmRequest {
-  mandate_id: string;
-}
-
-/** Risposta di POST /api/demo/new-session: il token va in X-Session-Token. */
-export interface DemoSession {
-  demo_session_id: string;
-  session_token: string;
-}
-
 /**
  * Chiavi attese per ogni schema, in notazione puntata per i campi annidati.
  * Usate sia dalle guardie runtime (risposte del backend) sia da
  * scripts/check-contracts.mjs per rilevare divergenze dal contratto condiviso.
  */
 export const CONTRACT_KEYS = {
-  MandatePreviewRequest: [
-    "user_prompt",
-    "origin",
-    "destination",
-    "travel_date",
-    "quantity",
-    "max_amount",
-    "currency",
-    "session_id",
-  ],
+  SessionCreateRequest: ["label"],
+  SessionCreateResponse: ["session_token", "demo_session_id", "user_id", "balance", "currency", "execution_mode"],
+  MandatePreviewRequest: ["user_prompt", "origin", "destination", "travel_date", "quantity", "max_amount", "currency"],
+  MandateConfirmRequest: ["mandate_id", "confirmed_by_user"],
   MandateObject: [
     "mandate_id",
     "demo_session_id",
@@ -232,6 +237,17 @@ export type FieldSpec =
 type ContractPath<K extends ContractName> = (typeof CONTRACT_KEYS)[K][number];
 
 export const CONTRACT_FIELD_TYPES: { [K in ContractName]: Record<ContractPath<K>, FieldSpec> } = {
+  SessionCreateRequest: {
+    label: "string",
+  },
+  SessionCreateResponse: {
+    session_token: "string",
+    demo_session_id: "string",
+    user_id: "string",
+    balance: "signed-decimal",
+    currency: "string",
+    execution_mode: EXECUTION_MODES,
+  },
   MandatePreviewRequest: {
     user_prompt: "string",
     origin: "string",
@@ -240,7 +256,10 @@ export const CONTRACT_FIELD_TYPES: { [K in ContractName]: Record<ContractPath<K>
     quantity: "integer",
     max_amount: "decimal",
     currency: "string",
-    session_id: "string",
+  },
+  MandateConfirmRequest: {
+    mandate_id: "string",
+    confirmed_by_user: "boolean",
   },
   MandateObject: {
     mandate_id: "string",

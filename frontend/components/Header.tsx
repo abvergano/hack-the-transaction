@@ -1,8 +1,18 @@
 import type { ReactNode } from "react";
 import { BACKEND_CONFIGURED, OFFLINE_ALLOWED, type Mode, type Session } from "@/lib/api";
+import type { DecimalString } from "@/lib/contracts";
+import { formatAmount } from "@/lib/format";
 import { Hash } from "./ui";
 
 export type BackendStatus = "checking" | "online" | "unreachable" | "error" | "unconfigured";
+
+/** Saldo mostrato in alto: quello di apertura della sessione, poi l'ultimo balance_after. */
+export interface BalanceView {
+  amount: DecimalString;
+  currency: string;
+  /** Dopo un PENDING_VERIFICATION il saldo non è confermato dalla banca. */
+  provisional: boolean;
+}
 
 function Indicator({ dot, children }: { dot: string; children: ReactNode }) {
   return (
@@ -84,6 +94,7 @@ export function Header({
   mode,
   session,
   sessionNumber,
+  balance,
   onModeChange,
   onNewSession,
   onRetry,
@@ -95,6 +106,7 @@ export function Header({
   mode: Mode | null;
   session: Session | null;
   sessionNumber: number;
+  balance: BalanceView | null;
   onModeChange: (mode: Mode) => void;
   onNewSession: () => void;
   onRetry: () => void;
@@ -131,6 +143,15 @@ export function Header({
               "Nessuna sessione aperta"
             )}
           </p>
+          {session && balance && (
+            <p aria-live="polite" className="text-ink-soft">
+              Saldo{" "}
+              <strong className="font-semibold text-ink tabular-nums">
+                {formatAmount(balance.amount)} {balance.currency}
+              </strong>
+              {balance.provisional && <span className="font-medium text-agent"> (da verificare)</span>}
+            </p>
+          )}
           <button
             type="button"
             onClick={onNewSession}

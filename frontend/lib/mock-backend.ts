@@ -3,13 +3,13 @@
 // SHA-256), nessuna rete. Non sostituisce MAI il backend in silenzio: si usa
 // solo quando la sessione demo è stata aperta esplicitamente in modalità offline.
 import type {
-  DemoSession,
   EvaluateAndPayRequest,
   FirewallVerdict,
   MandateConfirmRequest,
   MandateObject,
   MandatePreviewRequest,
   ProposedTransaction,
+  SessionCreateResponse,
   ShopSimulateRequest,
 } from "./contracts";
 import {
@@ -21,7 +21,7 @@ import {
   type SigningKey,
 } from "./crypto";
 import { DEMO_USER_ID, MANDATE_TTL_MS, OFFER_CATALOG, OPENING_BALANCE } from "./demo-data";
-import { canonicalJson, formatAmount, fromCents, isIsoDate, normalizeAmount, toCents } from "./format";
+import { canonicalJson, fromCents, isIsoDate, normalizeAmount, toCents } from "./format";
 import { assess, canonicalMandatePayload, compareProposal, verifyMandateSignature } from "./verifier";
 
 /** Errore "lato server" della simulazione, mostrato in pagina come quelli HTTP. */
@@ -41,7 +41,15 @@ const trustedKeys = new Map<string, Uint8Array>();
 /** La catena sopravvive alle nuove sessioni: lo storico precedente resta concatenato. */
 let auditChainHead = GENESIS_HASH;
 
-let session: { demoSessionId: string; balanceCents: number } | null = null;
+interface SimulatedSession {
+  token: string;
+  demoSessionId: string;
+  /** Sessione dell'utente autenticato, registrata in authorized_by_user.session_id. */
+  userSessionId: string;
+  balanceCents: number;
+}
+
+let session: SimulatedSession | null = null;
 
 // Archivio "server": il Verificatore legge da qui, non da ciò che manda il client.
 const mandates = new Map<string, MandateObject>();
@@ -60,9 +68,22 @@ function getServiceKey(): SigningKey {
   return serviceKey;
 }
 
-function currentSession() {
-  if (!session) throw new SimulatedError(401, "Nessuna sessione demo aperta.");
+/** Come le rotte protette del backend: serve l'X-Session-Token della sessione aperta. */
+function requireSession(token: string): SimulatedSession {
+  if (!session || token !== session.token) {
+    throw new SimulatedError(401, "Token di sessione mancante o non valido.");
+  }
   return session;
+}
+
+/** Il mandato deve esistere ed essere della sessione demo corrente. */
+function sessionMandate(active: SimulatedSession, mandateId: string): MandateObject {
+  const mandate = mandates.get(mandateId);
+  if (!mandate) throw new SimulatedError(404, "Mandato non trovato.");
+  if (mandate.demo_session_id !== active.demoSessionId) {
+    throw new SimulatedError(409, "Il mandato appartiene a una sessione demo precedente.");
+  }
+  return mandate;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -71,17 +92,27 @@ function isExpired(mandate: MandateObject): boolean {
   return Date.parse(mandate.constraints.expires_at) <= Date.now();
 }
 
-export function newSession(): DemoSession {
+/** Sessione nuova con saldo di apertura; la catena di audit delle precedenti resta intatta. */
+export function newSession(): SessionCreateResponse {
   getServiceKey();
   session = {
+    token: randomId("tok", 16),
     demoSessionId: randomId("demo", 6),
+    userSessionId: randomId("sess", 8),
     balanceCents: toCents(OPENING_BALANCE) ?? 0,
   };
-  return { demo_session_id: session.demoSessionId, session_token: randomId("tok", 16) };
+  return {
+    session_token: session.token,
+    demo_session_id: session.demoSessionId,
+    user_id: DEMO_USER_ID,
+    balance: OPENING_BALANCE,
+    currency: "EUR",
+    execution_mode: "SIMULATED_FALLBACK",
+  };
 }
 
-export function previewMandate(request: MandatePreviewRequest): MandateObject {
-  const { demoSessionId } = currentSession();
+export function previewMandate(token: string, request: MandatePreviewRequest): MandateObject {
+  const { demoSessionId, userSessionId } = requireSession(token);
   const maxAmount = normalizeAmount(request.max_amount);
   if (maxAmount === null || toCents(maxAmount) === 0) {
     throw new SimulatedError(422, "max_amount deve essere un importo positivo, ad esempio \"100.00\".");
@@ -101,7 +132,7 @@ export function previewMandate(request: MandatePreviewRequest): MandateObject {
     mandate_id: randomId("mdt"),
     demo_session_id: demoSessionId,
     status: "PREVIEW",
-    authorized_by_user: { user_id: DEMO_USER_ID, session_id: request.session_id, confirmed_at: null },
+    authorized_by_user: { user_id: DEMO_USER_ID, session_id: userSessionId, confirmed_at: null },
     constraints: {
       origin: request.origin.trim(),
       destination: request.destination.trim(),
@@ -124,9 +155,11 @@ export function previewMandate(request: MandatePreviewRequest): MandateObject {
 }
 
 /** Firma con Ed25519 solo dopo la conferma esplicita dell'utente. */
-export function confirmMandate({ mandate_id }: MandateConfirmRequest): MandateObject {
-  const mandate = mandates.get(mandate_id);
-  if (!mandate) throw new SimulatedError(404, "Mandato non trovato.");
+export function confirmMandate(token: string, request: MandateConfirmRequest): MandateObject {
+  const mandate = sessionMandate(requireSession(token), request.mandate_id);
+  if (request.confirmed_by_user !== true) {
+    throw new SimulatedError(422, "confirmed_by_user deve essere true: serve la conferma esplicita dell'utente.");
+  }
   if (mandate.status !== "PREVIEW") return clone(mandate);
   if (isExpired(mandate)) {
     mandate.status = "EXPIRED";
@@ -140,9 +173,8 @@ export function confirmMandate({ mandate_id }: MandateConfirmRequest): MandateOb
   return clone(mandate);
 }
 
-export function simulateShop({ mandate_id, scenario }: ShopSimulateRequest): ProposedTransaction {
-  const mandate = mandates.get(mandate_id);
-  if (!mandate) throw new SimulatedError(404, "Mandato non trovato.");
+export function simulateShop(token: string, { mandate_id, scenario }: ShopSimulateRequest): ProposedTransaction {
+  const mandate = sessionMandate(requireSession(token), mandate_id);
   if (mandate.status === "PREVIEW") {
     throw new SimulatedError(409, "Il mandato non è ancora confermato: l'agente non può proporre pagamenti.");
   }
@@ -170,28 +202,26 @@ export function simulateShop({ mandate_id, scenario }: ShopSimulateRequest): Pro
   return clone(proposal);
 }
 
-export function evaluateAndPay(request: EvaluateAndPayRequest): FirewallVerdict {
-  const active = currentSession();
-  const stored = mandates.get(request.mandate_id);
-  if (!stored) throw new SimulatedError(404, "Mandato non trovato.");
+export function evaluateAndPay(token: string, request: EvaluateAndPayRequest): FirewallVerdict {
+  const active = requireSession(token);
+  const stored = sessionMandate(active, request.mandate_id);
   const proposal = proposals.get(request.proposal_id);
   if (!proposal) throw new SimulatedError(404, "Proposta non trovata.");
 
   const previous = verdictByProposal.get(request.proposal_id);
   if (previous && !request.tamper_mandate_test) return { ...previous, idempotent_replay: true };
 
-  // Test demo: un attaccante modifica il mandato salvato dopo la firma. Il limite viene
-  // moltiplicato per 10 (mai un valore fisso): il contenuto firmato cambia sempre, anche
-  // se l'utente aveva già firmato 1000.00, e la verifica Ed25519 deve fallire.
+  // Test demo, identico al backend (firewall.py): un attaccante modifica il mandato salvato
+  // dopo la firma e porta constraints.single_use da true a false, rendendo riutilizzabile
+  // un mandato monouso. Il contenuto firmato cambia e la verifica Ed25519 deve fallire.
   const mandate = clone(stored);
   if (request.tamper_mandate_test) {
-    // previewMandate rifiuta limiti pari a zero, quindi ×10 produce sempre un valore diverso.
-    mandate.constraints.max_amount = fromCents((toCents(stored.constraints.max_amount) ?? 0) * 10);
+    mandate.constraints.single_use = false;
   }
 
   const signature = verifyMandateSignature(mandate, trustedKeys);
   if (request.tamper_mandate_test && !signature.verified) {
-    signature.detail = `${signature.detail.replace(/\.$/, "")} (test: constraints.max_amount portato da ${formatAmount(stored.constraints.max_amount)} a ${formatAmount(mandate.constraints.max_amount)} EUR).`;
+    signature.detail = `${signature.detail.replace(/\.$/, "")} (test: constraints.single_use portato da true a false, il mandato monouso diventerebbe riutilizzabile).`;
   }
 
   // Mandato monouso già consumato: restituisce l'esito salvato, nessun secondo invio.

@@ -64,7 +64,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     tamper: true,
     label: "Test mandato alterato Ed25519",
     description:
-      "L'offerta è corretta, ma il mandato salvato viene modificato dopo la firma (il limite diventa dieci volte più alto).",
+      "L'offerta è corretta, ma dopo la firma il mandato salvato viene alterato: l'uso singolo viene tolto (single_use da true a false), così lo stesso mandato potrebbe pagare più volte.",
   },
 ];
 

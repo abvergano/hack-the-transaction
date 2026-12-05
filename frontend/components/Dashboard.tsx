@@ -16,7 +16,6 @@ import {
   type Session,
 } from "@/lib/api";
 import type { FirewallVerdict, MandateObject, MandatePreviewRequest, ProposedTransaction } from "@/lib/contracts";
-import { randomId } from "@/lib/crypto";
 import { DEFAULT_REQUEST, DEMO_USER_ID, findScenario, type DemoScenarioId } from "@/lib/demo-data";
 import {
   canonicalJson,
@@ -31,7 +30,7 @@ import {
 } from "@/lib/format";
 import { AgentPanel } from "./AgentPanel";
 import { AuditTrail, type AuditEvent } from "./AuditTrail";
-import { Header, type BackendStatus } from "./Header";
+import { Header, type BackendStatus, type BalanceView } from "./Header";
 import { MandatePanel, type MandateDraft, type SignatureState } from "./MandatePanel";
 import { ErrorPanel, SecondaryButton, type ShownError } from "./ui";
 import { VerifierPanel } from "./VerifierPanel";
@@ -55,7 +54,8 @@ function healthError(failure: ApiError): ShownError {
   };
 }
 
-function buildPreviewRequest(draft: MandateDraft, sessionId: string): MandatePreviewRequest | string {
+/** MandatePreviewRequest: la sessione utente non va nel body, il backend la ricava da X-Session-Token. */
+function buildPreviewRequest(draft: MandateDraft): MandatePreviewRequest | string {
   const prompt = draft.prompt.trim();
   if (!prompt) return "Scrivi cosa deve comprare l'agente.";
   if (!draft.origin.trim() || !draft.destination.trim()) return "Indica la stazione di partenza e quella di arrivo.";
@@ -72,7 +72,6 @@ function buildPreviewRequest(draft: MandateDraft, sessionId: string): MandatePre
     quantity,
     max_amount: maxAmount,
     currency: "EUR",
-    session_id: sessionId,
   };
 }
 
@@ -96,6 +95,8 @@ export function Dashboard() {
   /** Modalità scelta dall'utente: è quella della sessione aperta o di quella che si sta aprendo. */
   const [targetMode, setTargetMode] = useState<Mode>(BACKEND_CONFIGURED ? "live" : "offline");
   const [sessionError, setSessionError] = useState<{ error: ShownError; mode: Mode } | null>(null);
+  /** Saldo della sessione aperta: parte da quello di new-session, poi segue balance_after dei verdetti. */
+  const [balance, setBalance] = useState<BalanceView | null>(null);
 
   const [draft, setDraft] = useState<MandateDraft>({
     ...DEFAULT_REQUEST,
@@ -116,7 +117,6 @@ export function Dashboard() {
 
   const sessionRef = useRef<Session | null>(null);
   const sessionCount = useRef(0);
-  const userSessionId = useRef<string | null>(null);
   const eventSeq = useRef(0);
 
   const log = useCallback((event: Omit<AuditEvent, "id" | "at" | "mode"> & { mode?: Mode | null }) => {
@@ -157,24 +157,29 @@ export function Dashboard() {
     setErrors({});
   }, []);
 
-  /** POST /api/demo/new-session: sessione pulita, lo storico resta nel registro e nella catena. */
+  /**
+   * POST /api/demo/new-session: il backend emette session_token e demo_session_id nuovi,
+   * usati da qui in poi in X-Session-Token. Flusso e saldo ripartono da capo; il registro
+   * in pagina e la catena SHA-256 conservano le sessioni precedenti.
+   */
   const openDemoSession = useCallback(
     async (mode: Mode, reason: string) => {
       setBusy("session");
       setTargetMode(mode);
       setSessionError(null);
       try {
-        const next = await openSession(mode, sessionRef.current);
+        const next = await openSession(mode);
         sessionRef.current = next;
         sessionCount.current += 1;
         const number = sessionCount.current;
         setSession(next);
         setSessionNumber(number);
+        setBalance({ amount: next.openingBalance, currency: next.currency, provisional: false });
         resetFlow();
         log({
           actor: "system",
           action: "Sessione demo aperta",
-          detail: reason,
+          detail: `${reason} Utente ${next.userId}, saldo di apertura ${formatAmount(next.openingBalance)} ${next.currency}, esecuzione ${next.executionMode}.`,
           mode,
           sessionStart: { number, demoSessionId: next.demoSessionId },
         });
@@ -271,8 +276,7 @@ export function Dashboard() {
   async function handlePreview() {
     const active = sessionRef.current;
     if (!active) return;
-    userSessionId.current ??= randomId("sess", 8);
-    const request = buildPreviewRequest(draft, userSessionId.current);
+    const request = buildPreviewRequest(draft);
     if (typeof request === "string") {
       setErrors((previous) => ({ ...previous, mandate: { title: "Controlla la richiesta", detail: request } }));
       return;
@@ -316,7 +320,7 @@ export function Dashboard() {
     clearError("mandate");
     const endpoint = "POST /api/mandate/confirm";
     try {
-      const signed = await confirmMandate(active, { mandate_id: preview.mandate_id });
+      const signed = await confirmMandate(active, { mandate_id: preview.mandate_id, confirmed_by_user: true });
       if (!signed.service_signature_ed25519 || signed.status !== "CONFIRMED") {
         throw new ApiError(
           `il mandato restituito è in stato ${signed.status} e ${signed.service_signature_ed25519 ? "firmato" : "senza firma Ed25519"}`,
@@ -399,6 +403,11 @@ export function Dashboard() {
         tamper_mandate_test: scenario.tamper,
       });
       setVerdict(decision);
+      setBalance({
+        amount: decision.balance_after,
+        currency: proposal.data.currency,
+        provisional: decision.payment_status === "PENDING_VERIFICATION",
+      });
       const approved = decision.firewall_decision === "APPROVED";
       if (approved) setConsumed(true);
       const payment = PAYMENT_LOG[decision.payment_status] ?? decision.payment_status;
@@ -430,10 +439,11 @@ export function Dashboard() {
   return (
     <div className="flex min-h-dvh flex-col">
       <Header
-        userId={mandate?.authorized_by_user.user_id ?? DEMO_USER_ID}
+        userId={mandate?.authorized_by_user.user_id ?? session?.userId ?? DEMO_USER_ID}
         backend={backend}
         mode={targetMode}
         session={session}
+        balance={balance}
         sessionNumber={sessionNumber}
         onModeChange={handleModeChange}
         onNewSession={handleNewSession}
