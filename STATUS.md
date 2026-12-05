@@ -1,7 +1,7 @@
 # STATUS.md — Lavagna Operativa Live (Sprint 2 — Fix Audit & Catalogo Intento)
 
 ## IN PROGRESS
-- [ ] **Task #3 (Gabriele — Backend Core — Windows Terminale puro, solo `/backend`):**
+- [x] **Task #3 (Gabriele — Backend Core — Windows Terminale puro, solo `/backend`):**
   1. Allinea `/backend/api/main.py` a `shared/contracts.json` eliminando il 422 (`EvaluateAndPayRequest` accetta `mandate_id` + `proposal_id` + `tamper_mandate_test` e recupera il mandato dal proprio archivio server).
   2. Implementa flusso mandato in 2 step (`POST /api/mandate/preview` -> `POST /api/mandate/confirm` che firma con Ed25519 solo dopo conferma utente) + catalogo offerte fidato lato server con 4 scenari: `CLEAN_ROMA` (65.00 EUR Roma OK), `WRONG_ROUTE_NAPOLI` (65.00 EUR Napoli BLOCCATO a parita di prezzo/esercente), `SPOOFED_IBAN` (IBAN diverso dal registro fidato BLOCCATO), `UNVERIFIED_MIRROR` (sito specchio non registrato BLOCCATO).
   3. Separa `firewall_decision` da `payment_status` (`COMPLETED`, `PENDING_VERIFICATION` su timeout post-invio, `REJECTED_BY_BANK` su 403/rifiuto), aggiungi idempotenza monouso persistente su `mandate_id` (doppio clic restituisce lo stesso esito senza doppio pagamento), tracciamento `balance_before`/`balance_after`, `GET /api/audit/history`, `POST /api/demo/new-session` (apre nuova sessione conservando lo storico precedente) e protezione rotte con header `X-Session-Token`.
