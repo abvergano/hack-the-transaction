@@ -1,26 +1,101 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Palette "carta di sicurezza": fondo freddo, inchiostro calcografico,
+   un colore per ogni attore (utente, agente) e per ogni esito. */
+@theme {
+  --color-paper: #ecf0ee;
+  --color-surface: #f8faf9;
+  --color-vault: #ffffff;
+  --color-ink: #13203a;
+  --color-ink-soft: #4a5670;
+  --color-rule: #c3cdcf;
+  --color-tint: #b9c8cd;
+
+  --color-owner: #22468c;
+  --color-owner-wash: #dfe7f5;
+  --color-agent: #9a5800;
+  --color-agent-wash: #f7e9cf;
+  --color-pass: #136b4a;
+  --color-pass-wash: #d8eee2;
+  --color-block: #b8231a;
+  --color-block-wash: #f9e0dc;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Archivo è variabile anche in larghezza: espanso solo per marchio e timbro. */
+@utility font-wide {
+  font-variation-settings: "wdth" 125;
+}
+
+@utility font-semicondensed {
+  font-variation-settings: "wdth" 88;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+
+  ::selection {
+    background: var(--color-owner-wash);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-owner);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="switch"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Cornice guilloche del mandato, come l'interno di una busta di sicurezza. */
+.security-tint {
+  background-color: var(--color-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='14' viewBox='0 0 48 14'%3E%3Cg fill='none' stroke='%239fb2b9' stroke-width='0.9'%3E%3Cpath d='M0 7C8 0 16 0 24 7s16 7 24 0'/%3E%3Cpath d='M0 7c8 7 16 7 24 0S40 0 48 7'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Separazione fisica tra agente (vede il web) e verificatore (non lo vede). */
+.air-gap {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-tint) 0 2px,
+    transparent 2px 9px
+  );
+}
+
+/* Unico momento animato della pagina: il timbro del verdetto. */
+.stamp {
+  transform: rotate(-3deg);
+  animation: stamp-press 340ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+@keyframes stamp-press {
+  from {
+    opacity: 0;
+    transform: scale(1.6) rotate(-9deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp {
+    animation: none;
+  }
 }

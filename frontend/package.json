@@ -1,12 +1,13 @@
 {
-  "name": "frontend",
+  "name": "intentlock-frontend",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check:contracts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-contracts.mjs"
   },
   "dependencies": {
     "@noble/curves": "^2.4.0",

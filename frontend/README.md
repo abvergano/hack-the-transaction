@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# IntentLock: frontend
 
-## Getting Started
-
-First, run the development server:
+Dashboard a 3 colonne della demo IntentLock: Next.js 16 (App Router) + Tailwind CSS 4.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev              # http://localhost:3000
+npm run build            # build di produzione (la stessa che esegue Vercel)
+npm run lint
+npm run check:contracts  # confronta lib/contracts.ts con /shared/contracts.json
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Come funziona
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Colonna | Attore | Endpoint |
+| --- | --- | --- |
+| 1. Firma il mandato | Utente autenticato | `POST /api/mandate/create` |
+| 2. Fai acquistare l'agente | Agente AI delegato | `POST /api/agent/shop` |
+| 3. Verifica e paga | Verificatore isolato | `POST /api/firewall/evaluate-and-pay` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Sotto le colonne, il registro di audit mostra per ogni evento chi ha agito (umano, servizio,
+agente, verificatore), quando e perché, con la catena SHA-256 delle decisioni.
 
-## Learn More
+## Dati simulati e fallback
 
-To learn more about Next.js, take a look at the following resources:
+All'avvio la dashboard interroga `GET /health`. Se il backend non risponde entro 2 secondi,
+ogni passo usa il backend simulato in `lib/mock-backend.ts`, che rispetta gli stessi contratti
+e usa crittografia reale: mandato in JSON canonico, firma Ed25519 con una chiave effimera
+generata in memoria (nessuna chiave nel codice), hash-chain SHA-256 delle decisioni.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Se il backend cade a metà flusso (errore HTTP, più di 4 secondi, risposta fuori contratto),
+il mandato viene rifirmato con la chiave locale e la demo prosegue; il registro annota il
+passaggio ai dati simulati.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Variabile | Default | Effetto |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | URL del backend; vuoto = solo simulazione |
+| `NEXT_PUBLIC_DEMO_FALLBACK` | `true` | `false` mostra gli errori invece di simulare |
 
-## Deploy on Vercel
+Le variabili `NEXT_PUBLIC_*` vengono fissate al momento della build: su Vercel vanno impostate
+nelle Environment Variables del progetto prima del deploy.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deploy su Vercel
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Nel progetto Vercel imposta **Root Directory = `frontend`**. Framework, comando di build e
+output vengono rilevati in automatico.
+
+## Punti aperti per il Task #3
+
+- Il body di `POST /api/firewall/evaluate-and-pay` non è definito in `/shared/contracts.json`.
+  Il frontend invia `{ "mandate": MandateObject, "proposal": ProposedTransaction }`
+  (tipo `FirewallEvaluateRequest` in `lib/contracts.ts`).
+- Il registro beneficiari (IBAN noti per esercente) usato dal confronto campo per campo è in
+  `lib/demo-data.ts`: va allineato a quello del backend.
+- Il payload firmato del mandato è il `MandateObject` senza `canonical_payload_sha256` e
+  `service_signature_ed25519`: il backend dovrebbe usare la stessa convenzione.
