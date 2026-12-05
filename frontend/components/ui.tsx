@@ -1,65 +1,48 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+"use client";
+
+import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { Mode } from "@/lib/api";
 import type { ExecutionMode } from "@/lib/contracts";
 import { middleTruncate } from "@/lib/format";
-
-export type Tone = "owner" | "agent" | "verifier";
-
-const SWATCH: Record<Tone, string> = {
-  owner: "bg-owner",
-  agent: "bg-agent",
-  verifier: "bg-ink",
-};
 
 export function Column({
   step,
   title,
   actor,
-  tone,
   className = "",
   children,
 }: {
   step: number;
   title: string;
   actor: ReactNode;
-  tone: Tone;
   className?: string;
   children: ReactNode;
 }) {
   const titleId = `step-${step}-title`;
   return (
-    <section aria-labelledby={titleId} className={`flex min-w-0 flex-col gap-5 px-6 py-7 xl:px-8 ${className}`}>
-      <header className="flex items-start gap-4">
-        <span
-          aria-hidden="true"
-          className="font-wide -mt-1 text-[2.75rem] leading-none font-light text-ink-soft/60 tabular-nums"
-        >
-          {step}
-        </span>
-        <div>
-          <h2 id={titleId} className="text-[1.625rem] leading-tight font-semibold">
-            <span className="sr-only">Step {step}: </span>
-            {title}
-          </h2>
-          <p className="mt-1 flex items-center gap-2 text-sm text-ink-soft">
-            <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${SWATCH[tone]}`} />
-            {actor}
-          </p>
-        </div>
+    <section
+      id={`step-${step}`}
+      data-n={step}
+      aria-labelledby={titleId}
+      className={`flex min-w-0 scroll-mt-28 flex-col gap-5 border-t-2 border-t-transparent px-6 py-7 xl:px-8 ${className}`}
+    >
+      <header>
+        <h2 id={titleId} className="flex items-baseline gap-3 text-[1.5rem] leading-tight font-semibold">
+          <span aria-hidden="true" className="font-light text-ink-soft tabular-nums">
+            {step}
+          </span>
+          <span className="sr-only">Step {step}: </span>
+          {title}
+        </h2>
+        <p className="mt-1 text-sm text-ink-soft">{actor}</p>
       </header>
       {children}
     </section>
   );
 }
 
-const BUTTON_TONES: Record<Tone, string> = {
-  owner: "bg-owner hover:bg-[#1a3872]",
-  agent: "bg-agent hover:bg-[#7d4700]",
-  verifier: "bg-ink hover:bg-[#0a1427]",
-};
-
+/** L'azione principale del passo corrente: un solo colore d'accento in tutta la pagina. */
 export function ActionButton({
-  tone,
   busy = false,
   busyLabel,
   children,
@@ -67,7 +50,6 @@ export function ActionButton({
   className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  tone: Tone;
   busy?: boolean;
   busyLabel: string;
 }) {
@@ -76,7 +58,7 @@ export function ActionButton({
       {...props}
       disabled={disabled || busy}
       aria-busy={busy}
-      className={`inline-flex min-h-12 items-center justify-center rounded-[3px] px-5 py-3 text-base font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTON_TONES[tone]} ${className}`}
+      className={`inline-flex min-h-12 items-center justify-center rounded-[3px] bg-owner px-5 py-3 text-base font-semibold text-white transition-colors hover:bg-[#1a3872] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     >
       {busy ? busyLabel : children}
     </button>
@@ -114,15 +96,15 @@ export function executionKind(mode: Mode, execution: ExecutionMode | null): Exec
 // Barra compatta su una riga: dice solo dove va il pagamento (lo stato è nello switch dell'intestazione).
 const EXECUTION_BANNER: Record<ExecutionKind, { className: string; text: string }> = {
   live: {
-    className: "border-t border-ink bg-ink text-white",
+    className: "border-t border-rule text-ink-soft",
     text: "Approved payments really go to the Open Bank Project sandbox (SANDBOX_TAN): the outcome is the bank's, never simulated.",
   },
   fallback: {
-    className: "border-y-2 border-agent bg-agent-wash text-ink",
+    className: "border-t border-rule bg-agent-wash text-ink",
     text: "Ed25519 signature, verification and SHA-256 chain run on the real backend; no payment goes to Open Bank Project: sending and balance are simulated (DEMO_FALLBACK on).",
   },
   offline: {
-    className: "border-y-2 border-agent bg-agent text-white",
+    className: "border-t border-rule bg-agent-wash text-ink",
     text: "No calls to the backend or the bank: Ed25519 signature and SHA-256 are computed in the browser; catalog, balance and payment are simulated.",
   },
 };
@@ -132,10 +114,10 @@ export function ExecutionBanner({ mode, execution }: { mode: Mode; execution: Ex
   const kind = executionKind(mode, execution);
   if (!kind) return null;
   const banner = EXECUTION_BANNER[kind];
-  return <p className={`px-6 py-1.5 text-sm font-medium xl:px-8 ${banner.className}`}>{banner.text}</p>;
+  return <p className={`px-6 py-1.5 text-sm xl:px-8 ${banner.className}`}>{banner.text}</p>;
 }
 
-/** Hash, firme e identificativi: monospazio, abbreviati, valore intero nel tooltip. */
+/** Hash, firme e identificativi: monospazio, abbreviati. Un clic copia il valore intero. */
 export function Hash({
   value,
   head = 10,
@@ -147,23 +129,29 @@ export function Hash({
   tail?: number;
   className?: string;
 }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <code title={value} className={`font-mono text-[0.8125rem] break-all ${className}`}>
-      {middleTruncate(value, head, tail)}
-    </code>
+    <button
+      type="button"
+      title={`${value} (click to copy)`}
+      aria-label={copied ? "Copied" : `Copy ${value}`}
+      onClick={() =>
+        void navigator.clipboard?.writeText(value).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        })
+      }
+      className={`rounded-[2px] text-left font-mono text-[0.8125rem] break-all decoration-dotted underline-offset-4 hover:underline ${className}`}
+    >
+      {copied ? "Copied" : middleTruncate(value, head, tail)}
+    </button>
   );
 }
 
 export function AgentBadge({ passportId }: { passportId: string }) {
   return (
-    <span className="inline-flex items-center gap-2 rounded-[3px] border border-agent/35 bg-agent-wash px-2.5 py-1 text-sm text-agent">
-      <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-none stroke-current" strokeWidth="1.4">
-        <rect x="2.5" y="1.5" width="11" height="13" rx="1.5" />
-        <circle cx="8" cy="6.5" r="2.2" />
-        <path d="M4.8 11.5h6.4" />
-      </svg>
-      <span className="font-semibold">Delegated AI Agent</span>
-      <Hash value={passportId} head={8} tail={4} className="text-ink" />
+    <span className="text-sm">
+      <span className="font-semibold">Delegated AI agent</span> <Hash value={passportId} head={8} tail={4} className="text-ink-soft" />
     </span>
   );
 }

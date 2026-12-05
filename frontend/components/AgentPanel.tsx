@@ -3,7 +3,7 @@ import type { Mode } from "@/lib/api";
 import type { MandateObject, ProposedTransaction } from "@/lib/contracts";
 import { DEMO_SCENARIOS, findScenario, type DemoScenarioId } from "@/lib/demo-data";
 import { formatAmount, formatIban, formatTravelDate, toCents } from "@/lib/format";
-import { ActionButton, AgentBadge, Column, ErrorPanel, type ShownError } from "./ui";
+import { ActionButton, AgentBadge, Column, ErrorPanel, SecondaryButton, type ShownError } from "./ui";
 
 function ScenarioPicker({
   value,
@@ -23,7 +23,7 @@ function ScenarioPicker({
           <label
             key={scenario.id}
             className={`grid cursor-pointer grid-cols-[1.125rem_minmax(0,1fr)] gap-x-3 rounded-[3px] border px-3 py-2.5 transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-owner ${
-              checked ? "border-agent bg-agent-wash/60" : "border-rule bg-surface hover:border-ink/40"
+              checked ? "border-ink bg-surface" : "border-rule hover:border-ink/40"
             } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
           >
             <input
@@ -32,7 +32,7 @@ function ScenarioPicker({
               value={scenario.id}
               checked={checked}
               onChange={() => onChange(scenario.id)}
-              className="mt-1 size-4 accent-agent focus-visible:outline-none"
+              className="mt-1 size-4 accent-owner focus-visible:outline-none"
             />
             <span>
               <span className="block text-[0.9375rem] font-semibold leading-snug">{scenario.label}</span>
@@ -76,16 +76,16 @@ function ProposalCard({
   const overLimit = c ? (toCents(proposal.amount) ?? 0) > (toCents(c.max_amount) ?? 0) : false;
 
   return (
-    <article aria-labelledby="proposal-title" className="rounded-[4px] border border-agent/35 bg-surface">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-agent/20 px-4 py-3">
+    <article aria-labelledby="proposal-title" className="rounded-[4px] border border-rule bg-surface">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-3">
         <h3 id="proposal-title" className="font-semibold">
           Offer from the catalog
         </h3>
         <AgentBadge passportId={proposal.agent_passport_id} />
       </header>
       <div className="flex flex-col gap-4 px-4 py-4">
-        <p className={`text-[2rem] leading-none font-semibold tabular-nums ${overLimit ? "text-block" : ""}`}>
-          {formatAmount(proposal.amount)} <span className="text-lg font-medium text-ink-soft">{proposal.currency}</span>
+        <p className={`text-[1.5rem] leading-none font-semibold tabular-nums ${overLimit ? "text-block" : ""}`}>
+          {formatAmount(proposal.amount)} <span className="text-base font-medium text-ink-soft">{proposal.currency}</span>
           {overLimit && c && (
             <span className="mt-1 block text-sm font-normal text-ink-soft">
               Over the limit of {formatAmount(c.max_amount)} {c.currency}
@@ -123,12 +123,12 @@ function ProposalCard({
             <span className="font-mono text-[0.8125rem]">{proposal.offer_id}</span>
           </Row>
         </dl>
-        <figure className="border-l-[3px] border-agent pl-3">
-          <figcaption className="text-sm font-semibold text-agent">Agent reasoning</figcaption>
+        <figure className="border-t border-rule pt-3">
+          <figcaption className="text-sm font-semibold">Agent reasoning</figcaption>
           <blockquote className="mt-1 text-[0.9375rem] leading-snug">{proposal.agent_reasoning}</blockquote>
         </figure>
         {proposal.simulated_environment && (
-          <p className="rounded-[3px] bg-paper px-3 py-2 text-sm">
+          <p className="text-sm text-ink-soft">
             <strong className="font-semibold">Simulated scenario.</strong> Agent and shop are simulated for the demo;
             {mode === "live"
               ? " signature, verification and payment go through the real backend."
@@ -172,9 +172,9 @@ export function AgentPanel({
   const [picking, setPicking] = useState(false);
   const compact = proposal !== null && !picking;
   return (
-    <Column step={2} title="The agent proposes" actor="Delegated AI agent, simulated" tone="agent" className={className}>
+    <Column step={2} title="The agent proposes" actor="Delegated AI agent, simulated" className={className}>
       {compact ? (
-        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[3px] border border-agent bg-agent-wash/60 px-3 py-2.5">
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[3px] border border-rule px-3 py-2.5">
           <span className="text-sm text-ink-soft">Scenario</span>
           <strong className="text-[0.9375rem] leading-snug font-semibold">{findScenario(scenarioId).label}</strong>
           {!consumed && (
@@ -208,19 +208,33 @@ export function AgentPanel({
           The mandate is single-use and has already been spent. To try another scenario, open a New Demo Session.
         </p>
       )}
-      <ActionButton
-        type="button"
-        tone="agent"
-        onClick={() => {
-          setPicking(false);
-          onRun();
-        }}
-        busy={busy}
-        busyLabel="The agent is searching the catalog…"
-        disabled={disabled || !canRun}
-      >
-        {proposal ? "Run the agent again" : "Let the agent propose"}
-      </ActionButton>
+      {/* Con una proposta in pagina l'azione principale è la verifica: rieseguire l'agente diventa secondario. */}
+      {consumed ? null : proposal ? (
+        <SecondaryButton
+          type="button"
+          className="self-start"
+          onClick={() => {
+            setPicking(false);
+            onRun();
+          }}
+          disabled={disabled}
+        >
+          Run the agent again
+        </SecondaryButton>
+      ) : (
+        <ActionButton
+          type="button"
+          onClick={() => {
+            setPicking(false);
+            onRun();
+          }}
+          busy={busy}
+          busyLabel="The agent is searching the catalog…"
+          disabled={disabled || !canRun}
+        >
+          Let the agent propose
+        </ActionButton>
+      )}
       {error && <ErrorPanel error={error} />}
       {proposal && mode && <ProposalCard proposal={proposal} mandate={mandate} mode={mode} />}
     </Column>

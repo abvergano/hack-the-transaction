@@ -24,19 +24,16 @@ export interface MandateDraft {
   maxAmount: string;
 }
 
-const SIGNATURE_LAYER: Record<SignatureState, { bar: string; title: string; status: string }> = {
+const SIGNATURE_LAYER: Record<SignatureState, { title: string; status: string }> = {
   pending: {
-    bar: "border-ink",
     title: "text-ink",
     status: "The verifier will check this signature before every payment.",
   },
   verified: {
-    bar: "border-pass",
     title: "text-pass",
     status: "Signature verified by the verifier with the trusted public key.",
   },
   failed: {
-    bar: "border-block",
     title: "text-block",
     status: "Invalid signature on the stored mandate: the verifier rejected it.",
   },
@@ -55,9 +52,9 @@ function merchantLabel(id: string): string {
   return name ? `${name} (${id})` : id;
 }
 
-function Layer({ bar, title, titleClass, children }: { bar: string; title: string; titleClass: string; children: ReactNode }) {
+function Layer({ title, titleClass = "", children }: { title: string; titleClass?: string; children: ReactNode }) {
   return (
-    <section className={`border-l-[3px] pl-3.5 ${bar}`}>
+    <section className="border-t border-rule pt-3">
       <h4 className={`text-sm font-semibold ${titleClass}`}>{title}</h4>
       <div className="mt-1.5">{children}</div>
     </section>
@@ -112,7 +109,7 @@ function PreviewCard({
   error: ShownError | null;
 }) {
   return (
-    <article aria-labelledby="preview-title" className="flex flex-col gap-4 rounded-[4px] border border-owner/40 bg-surface px-5 py-5">
+    <article aria-labelledby="preview-title" className="flex flex-col gap-4 rounded-[4px] border border-rule bg-surface px-5 py-5">
       <header className="flex items-start justify-between gap-4">
         <div>
           <h3 id="preview-title" className="text-lg font-semibold">
@@ -120,7 +117,8 @@ function PreviewCard({
           </h3>
           <p className="text-sm text-ink-soft">Not signed yet</p>
         </div>
-        <SealPlaceholder className="-mt-1 size-24 shrink-0">The seal appears when you confirm</SealPlaceholder>
+        {/* Stessa misura del sigillo firmato: alla conferma compare nello stesso posto. */}
+        <SealPlaceholder className="size-28 shrink-0">The seal appears when you confirm</SealPlaceholder>
       </header>
       <Quote text={prompt} />
       <ConstraintList mandate={preview} />
@@ -133,7 +131,7 @@ function PreviewCard({
       </p>
       {error && <ErrorPanel error={error} />}
       <div className="flex flex-wrap items-center gap-3">
-        <ActionButton type="button" tone="owner" onClick={onConfirm} busy={busy} busyLabel="Signing…" disabled={disabled}>
+        <ActionButton type="button" onClick={onConfirm} busy={busy} busyLabel="Signing…" disabled={disabled}>
           Confirm and sign with Ed25519
         </ActionButton>
         <SecondaryButton type="button" onClick={onEdit} disabled={disabled || busy}>
@@ -159,26 +157,25 @@ function MandateEnvelope({
   const sig = SIGNATURE_LAYER[signature];
   const status: MandateStatus = consumed ? "CONSUMED" : mandate.status;
   return (
-    <article aria-label="Signed mandate" className="security-tint rounded-[6px] border border-tint p-2.5">
-      <div className="flex flex-col gap-5 rounded-[3px] bg-surface px-5 py-5">
+    <article aria-label="Signed mandate" className="flex flex-col gap-4 rounded-[4px] border border-rule bg-surface px-5 py-5">
         <header className="flex items-start justify-between gap-4">
-          <div className="min-w-0 pt-1">
-            <h3 className="text-[1.375rem] leading-tight font-semibold">Signed mandate</h3>
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold">Signed mandate</h3>
             <Hash value={mandate.mandate_id} className="text-ink-soft" />
-            <p className="mt-2 max-w-[24ch] text-sm leading-snug text-seal">
+            <p className="mt-2 max-w-[24ch] text-sm leading-snug text-ink-soft">
               Seal drawn from the SHA-256 of these exact constraints.
             </p>
           </div>
-          {/* Premuto sull'angolo della busta, come un timbro a secco: si inchiostra alla firma. */}
+          {/* Si inchiostra tratto per tratto alla firma: è il momento centrale del flusso. */}
           <Seal
             hash={mandate.canonical_payload_sha256}
             animate
             label={`Seal of the signed mandate, SHA-256 ${mandate.canonical_payload_sha256.slice(0, 8)}`}
-            className="-mt-9 -mr-9 size-36 shrink-0 rounded-full bg-surface drop-shadow-[0_1px_0_var(--color-tint)]"
+            className="size-28 shrink-0"
           />
         </header>
 
-        <Layer bar="border-owner" title="Confirmed by you" titleClass="text-owner">
+        <Layer title="Confirmed by you">
           <p className="text-sm">
             <strong className="font-semibold">{user.user_id}</strong>
             <span className="text-ink-soft">, session </span>
@@ -190,11 +187,11 @@ function MandateEnvelope({
           </div>
         </Layer>
 
-        <Layer bar="border-ink/40" title="Authorized constraints" titleClass="text-ink">
+        <Layer title="Authorized constraints">
           <ConstraintList mandate={mandate} />
         </Layer>
 
-        <Layer bar={sig.bar} title="IntentLock service Ed25519 signature" titleClass={sig.title}>
+        <Layer title="IntentLock service Ed25519 signature" titleClass={sig.title}>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-soft">Key</dt>
             <dd><Hash value={mandate.public_key_id} head={24} tail={8} /></dd>
@@ -206,7 +203,7 @@ function MandateEnvelope({
           <p className={`mt-2 text-sm ${signature === "pending" ? "text-ink-soft" : sig.title}`}>{sig.status}</p>
         </Layer>
 
-        <Layer bar="border-agent" title="Delegated agent" titleClass="text-agent">
+        <Layer title="Delegated agent">
           <AgentBadge passportId={mandate.agent_passport_id} />
           <p className="mt-1.5 text-sm text-ink-soft">It can propose payments only for this mandate.</p>
         </Layer>
@@ -214,7 +211,6 @@ function MandateEnvelope({
         <footer className={`border-t border-rule pt-3 text-xs ${status === "CONSUMED" ? "font-semibold text-ink" : "text-ink-soft"}`}>
           {STATUS_LABEL[status]}
         </footer>
-      </div>
     </article>
   );
 }
@@ -326,7 +322,6 @@ export function MandatePanel({
         {error && <ErrorPanel error={error} />}
         <ActionButton
           type="submit"
-          tone="owner"
           busy={busy === "preview"}
           busyLabel="Preparing preview…"
           disabled={disabled || !ready}
@@ -339,7 +334,7 @@ export function MandatePanel({
   }
 
   return (
-    <Column step={1} title="You authorized" actor="You, signed-in user" tone="owner" className={className}>
+    <Column step={1} title="You authorized" actor="You, signed-in user" className={className}>
       {body}
     </Column>
   );

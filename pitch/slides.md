@@ -95,7 +95,7 @@ lo screenshot del badge nero "LIVE OBP · Sandbox Open Bank Project" della dashb
   `execution_mode: LIVE_OBP` nel verdetto."
 - "Decisione del firewall ed esito della banca restano separati. Un rifiuto di OBP appare come
   'Rifiutato dalla banca' in rosso; una challenge SANDBOX_TAN o un timeout come 'Esito da
-  verificare' con il nastro giallo-nero. Mai un falso verde."
+  verificare' in ambra. Mai un falso verde."
 - "La catena si verifica da sola. `GET /health` ricalcola ogni hash SHA-256 a partire dalla voce
   genesi e risponde `audit_chain_valid: true`. Se alterate una voce, tutte le successive non tornano
   più."
