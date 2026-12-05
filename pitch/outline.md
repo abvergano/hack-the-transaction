@@ -82,7 +82,7 @@ Piano B (da provare prima di salire sul palco):
 ## 7. Cosa rende IntentLock credibile (20 s)
 
 - Crittografia standard e verificabile: Ed25519, SHA-256, JSON canonico. Niente "fidati dell'AI".
-- Si integra davanti alle API di pagamento esistenti (Open Bank Project). [confermare dopo il test live del Checkpoint 1]
+- Si integra davanti alle API di pagamento esistenti (Open Bank Project). verificato su OBP v5.1.0 sandbox (DirectLogin + stato esplicito LIVE_OBP / REJECTED_BY_BANK senza fallback silenziosi)
 - Ogni blocco produce un referto forense leggibile, utile a chi gestisce frodi e reclami.
 - Idempotenza: un doppio clic non paga due volte.
 
@@ -90,7 +90,7 @@ Piano B (da provare prima di salire sul palco):
 
 - Prossimi passi tecnici: consenso OBP reale, registro esercenti gestito dalla banca, agenti
   reali al posto di quelli simulati, più categorie oltre ai treni.
-- Chi lo adotta: banche e fintech che aprono i pagamenti agli agenti AI. [da validare con mentor/giuria]
+- Chi lo adotta: banche e fintech che aprono i pagamenti agli agenti AI. allineato ai 5 criteri di valutazione della giuria
 
 ## 9. Team e chiusura (20 s)
 
