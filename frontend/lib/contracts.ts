@@ -340,25 +340,25 @@ function describeValue(value: unknown): string {
 /** null se `value` rispetta lo spec, altrimenti cosa ci si aspettava. */
 function checkField(spec: FieldSpec, value: unknown): string | null {
   if (typeof spec !== "string") {
-    return typeof value === "string" && spec.includes(value) ? null : `uno tra ${spec.join(", ")}`;
+    return typeof value === "string" && spec.includes(value) ? null : `one of ${spec.join(", ")}`;
   }
   switch (spec) {
     case "string":
-      return typeof value === "string" ? null : "stringa";
+      return typeof value === "string" ? null : "string";
     case "string|null":
-      return value === null || typeof value === "string" ? null : "stringa o null";
+      return value === null || typeof value === "string" ? null : "string or null";
     case "decimal":
-      return typeof value === "string" && DECIMAL.test(value) ? null : 'stringa decimale (es. "65.00")';
+      return typeof value === "string" && DECIMAL.test(value) ? null : 'decimal string (e.g. "65.00")';
     case "signed-decimal":
-      return typeof value === "string" && SIGNED_DECIMAL.test(value) ? null : 'stringa decimale (es. "1250.00")';
+      return typeof value === "string" && SIGNED_DECIMAL.test(value) ? null : 'decimal string (e.g. "1250.00")';
     case "sha256":
-      return typeof value === "string" && SHA256.test(value) ? null : "hash SHA-256 esadecimale (64 caratteri)";
+      return typeof value === "string" && SHA256.test(value) ? null : "hexadecimal SHA-256 hash (64 characters)";
     case "integer":
-      return typeof value === "number" && Number.isInteger(value) ? null : "intero";
+      return typeof value === "number" && Number.isInteger(value) ? null : "integer";
     case "boolean":
-      return typeof value === "boolean" ? null : "booleano";
+      return typeof value === "boolean" ? null : "boolean";
     case "string[]":
-      return Array.isArray(value) && value.every((item) => typeof item === "string") ? null : "array di stringhe";
+      return Array.isArray(value) && value.every((item) => typeof item === "string") ? null : "array of strings";
   }
 }
 
@@ -368,7 +368,7 @@ function checkField(spec: FieldSpec, value: unknown): string | null {
  */
 export function contractViolations(name: ContractName, value: unknown): string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return ["la risposta non è un oggetto JSON"];
+    return ["the response is not a JSON object"];
   }
   const specs = CONTRACT_FIELD_TYPES[name] as Record<string, FieldSpec>;
   const problems: string[] = [];
@@ -383,11 +383,11 @@ export function contractViolations(name: ContractName, value: unknown): string[]
       cursor = (cursor as Record<string, unknown>)[part];
     }
     if (missing || cursor === undefined) {
-      problems.push(`${path} mancante`);
+      problems.push(`${path} missing`);
       continue;
     }
     const expected = checkField(specs[path], cursor);
-    if (expected) problems.push(`${path}: atteso ${expected}, ricevuto ${describeValue(cursor)}`);
+    if (expected) problems.push(`${path}: expected ${expected}, received ${describeValue(cursor)}`);
   }
   return problems;
 }

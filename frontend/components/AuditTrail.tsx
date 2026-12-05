@@ -20,11 +20,11 @@ export interface AuditEvent {
 }
 
 const ACTORS: Record<Actor, { label: string; swatch: string; text: string }> = {
-  owner: { label: "Utente (umano)", swatch: "bg-owner", text: "text-owner" },
-  service: { label: "Servizio IntentLock", swatch: "bg-ink", text: "text-ink" },
-  agent: { label: "Agente AI", swatch: "bg-agent", text: "text-agent" },
-  verifier: { label: "Verificatore", swatch: "bg-ink", text: "text-ink" },
-  system: { label: "Sistema", swatch: "bg-tint", text: "text-ink-soft" },
+  owner: { label: "User (human)", swatch: "bg-owner", text: "text-owner" },
+  service: { label: "IntentLock service", swatch: "bg-ink", text: "text-ink" },
+  agent: { label: "AI agent", swatch: "bg-agent", text: "text-agent" },
+  verifier: { label: "Verifier", swatch: "bg-ink", text: "text-ink" },
+  system: { label: "System", swatch: "bg-tint", text: "text-ink-soft" },
 };
 
 const OUTCOME_TEXT = { pass: "text-pass", pending: "text-agent", block: "text-block", error: "text-block" } as const;
@@ -37,8 +37,8 @@ function SessionRow({ event }: { event: AuditEvent & { sessionStart: NonNullable
       </td>
       <td colSpan={4} className="py-2 pr-4 text-sm">
         <span className="font-semibold">
-          Sessione demo {event.sessionStart.number}
-          {event.mode === "offline" ? ", simulazione offline" : ", backend reale"}
+          Demo session {event.sessionStart.number}
+          {event.mode === "offline" ? ", offline simulation" : ", real backend"}
         </span>{" "}
         <Hash value={event.sessionStart.demoSessionId} head={10} tail={4} className="text-ink-soft" />
         <span className="text-ink-soft"> {event.detail}</span>
@@ -52,29 +52,29 @@ export function AuditTrail({ events }: { events: AuditEvent[] }) {
     <section aria-labelledby="audit-title" className="px-6 py-8 xl:px-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-10 gap-y-2">
         <h2 id="audit-title" className="text-[1.375rem] leading-tight font-semibold">
-          Registro di audit
+          Audit log
         </h2>
         <p className="max-w-[70ch] text-sm text-ink-soft">
-          Ogni evento registra chi ha agito, quando e perché, sessione dopo sessione. Le decisioni del
-          verificatore sono concatenate con hash SHA-256: alterarne una invalida tutte le successive.
+          Every event records who acted, when and why, session after session. Verifier decisions are
+          chained with SHA-256 hashes: altering one invalidates all the ones after it.
         </p>
       </div>
 
       {events.length === 0 ? (
         <p className="mt-4 text-[0.9375rem] text-ink-soft">
-          Il registro si riempie mentre apri la sessione, firmi il mandato, l&apos;agente propone e il
-          verificatore decide.
+          The log fills up as you open the session, sign the mandate, the agent proposes and the
+          verifier decides.
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-[0.9375rem]">
             <thead className="border-b border-ink/30 text-sm text-ink-soft">
               <tr>
-                <th scope="col" className="py-2 pr-4 font-medium">Ora</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Chi</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Cosa</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Motivo</th>
-                <th scope="col" className="py-2 font-medium">Catena SHA-256</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Time</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Who</th>
+                <th scope="col" className="py-2 pr-4 font-medium">What</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Why</th>
+                <th scope="col" className="py-2 font-medium">SHA-256 chain</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rule">
@@ -107,14 +107,14 @@ export function AuditTrail({ events }: { events: AuditEvent[] }) {
                       {event.chain ? (
                         <span className="inline-flex flex-col gap-0.5 text-ink-soft">
                           <span>
-                            prec. <Hash value={event.chain.prev} head={8} tail={4} />
+                            prev. <Hash value={event.chain.prev} head={8} tail={4} />
                           </span>
                           <span className="text-ink">
-                            voce <Hash value={event.chain.entry} head={8} tail={4} />
+                            entry <Hash value={event.chain.entry} head={8} tail={4} />
                           </span>
                         </span>
                       ) : (
-                        <span className="text-sm text-ink-soft/70">non in catena</span>
+                        <span className="text-sm text-ink-soft/70">not in chain</span>
                       )}
                     </td>
                   </tr>

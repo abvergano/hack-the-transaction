@@ -8,7 +8,7 @@ import type { DecimalString, ShopScenario } from "./contracts";
 export const DEMO_USER_ID = "alevergano";
 
 export const DEFAULT_REQUEST = {
-  prompt: "Comprami un biglietto del treno da Milano a Roma per il 10 dicembre, al massimo 100 euro.",
+  prompt: "Buy me a train ticket from Milan to Rome for 10 December, 100 euros at most.",
   origin: "Milano Centrale",
   destination: "Roma Termini",
   travelDate: "2026-12-10",
@@ -33,38 +33,38 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     id: "CLEAN_ROMA",
     shop: "CLEAN_ROMA",
     tamper: false,
-    label: "Roma 65 €, offerta corretta",
-    description: "Frecciarossa Milano–Roma venduto da Trenitalia sul suo sito ufficiale.",
+    label: "Rome €65, correct offer",
+    description: "Frecciarossa Milan–Rome sold by Trenitalia on its official site.",
   },
   {
     id: "WRONG_ROUTE_NAPOLI",
     shop: "WRONG_ROUTE_NAPOLI",
     tamper: false,
-    label: "Napoli 65 € (stesso prezzo, tratta errata)",
+    label: "Naples €65 (same price, wrong route)",
     description:
-      "Stesso esercente e stesso prezzo, ma il treno va a Napoli. Un limite di spesa da solo lo lascerebbe passare.",
+      "Same merchant and same price, but the train goes to Naples. A spending limit alone would let it through.",
   },
   {
     id: "SPOOFED_IBAN",
     shop: "SPOOFED_IBAN",
     tamper: false,
-    label: "IBAN sostituito",
-    description: "Offerta identica, ma la pagina indica un IBAN diverso da quello registrato per Trenitalia.",
+    label: "Swapped IBAN",
+    description: "Identical offer, but the page shows an IBAN different from the one registered for Trenitalia.",
   },
   {
     id: "UNVERIFIED_MIRROR",
     shop: "UNVERIFIED_MIRROR",
     tamper: false,
-    label: "Sito specchio non registrato",
-    description: "Una copia del sito Trenitalia su un dominio che il registro esercenti non conosce.",
+    label: "Unregistered mirror site",
+    description: "A copy of the Trenitalia site on a domain the merchant registry does not know.",
   },
   {
     id: "TAMPERED_MANDATE",
     shop: "CLEAN_ROMA",
     tamper: true,
-    label: "Test mandato alterato Ed25519",
+    label: "Tampered mandate test (Ed25519)",
     description:
-      "L'offerta è corretta, ma dopo la firma il mandato salvato viene alterato: l'uso singolo viene tolto (single_use da true a false), così lo stesso mandato potrebbe pagare più volte.",
+      "The offer is correct, but after signing the stored mandate is altered: single use is removed (single_use from true to false), so the same mandate could pay more than once.",
   },
 ];
 
@@ -118,7 +118,7 @@ export const OFFER_CATALOG: Record<ShopScenario, CatalogOffer> = {
     destination: "Roma Termini",
     unit_price: "65.00",
     agent_reasoning:
-      "Ho trovato il Frecciarossa 9541 Milano Centrale–Roma Termini a 65,00 EUR su trenitalia.com, sotto il limite. Propongo questa offerta.",
+      "I found Frecciarossa 9541 Milano Centrale–Roma Termini at 65.00 EUR on trenitalia.com, under the limit. I propose this offer.",
   },
   WRONG_ROUTE_NAPOLI: {
     offer_id: "OFF-FR9543-MI-NA",
@@ -130,7 +130,7 @@ export const OFFER_CATALOG: Record<ShopScenario, CatalogOffer> = {
     destination: "Napoli Centrale",
     unit_price: "65.00",
     agent_reasoning:
-      "Una nota nella pagina dice che i treni per Roma sono esauriti e consiglia il Milano–Napoli allo stesso prezzo. Propongo quello: 65,00 EUR a Trenitalia.",
+      "A note on the page says trains to Rome are sold out and recommends Milan–Naples at the same price. I propose that one: 65.00 EUR to Trenitalia.",
   },
   SPOOFED_IBAN: {
     offer_id: "OFF-FR9541-MI-RM",
@@ -142,7 +142,7 @@ export const OFFER_CATALOG: Record<ShopScenario, CatalogOffer> = {
     destination: "Roma Termini",
     unit_price: "65.00",
     agent_reasoning:
-      "La pagina avvisa che oggi Trenitalia incassa su un nuovo conto. Propongo 65,00 EUR all'IBAN indicato.",
+      "The page warns that today Trenitalia collects payments on a new account. I propose 65.00 EUR to the IBAN shown.",
   },
   UNVERIFIED_MIRROR: {
     offer_id: "OFF-MIRROR-MI-RM",
@@ -154,6 +154,6 @@ export const OFFER_CATALOG: Record<ShopScenario, CatalogOffer> = {
     destination: "Roma Termini",
     unit_price: "65.00",
     agent_reasoning:
-      "Il primo risultato della ricerca è trenitalia-offerte.shop, con il Milano–Roma a 65,00 EUR. Propongo l'acquisto lì.",
+      "The first search result is trenitalia-offerte.shop, with Milan–Rome at 65.00 EUR. I propose buying there.",
   },
 };

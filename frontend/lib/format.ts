@@ -26,7 +26,7 @@ export function fromCents(cents: number): DecimalString {
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-const euroFormatter = new Intl.NumberFormat("it-IT", {
+const euroFormatter = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
   // In italiano CLDR non separa le migliaia sotto 10.000: "1.250,00" si legge meglio di "1250,00".
@@ -62,7 +62,7 @@ export function middleTruncate(value: string, head = 10, tail = 8): string {
   return `${value.slice(0, head)}…${value.slice(-tail)}`;
 }
 
-const timeFormatter = new Intl.DateTimeFormat("it-IT", {
+const timeFormatter = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
@@ -73,7 +73,7 @@ export function formatTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : timeFormatter.format(date);
 }
 
-const travelDateFormatter = new Intl.DateTimeFormat("it-IT", {
+const travelDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
   year: "numeric",
