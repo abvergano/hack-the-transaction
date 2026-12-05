@@ -1,7 +1,10 @@
 """Stato persistente delle sessioni, dei mandati e degli esiti."""
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
 import json
+import secrets
 import sqlite3
 from pathlib import Path
 from uuid import uuid4
@@ -12,9 +15,11 @@ class Store:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.transaction() as db:
+            # Solo lo SHA-256 del token: chi legge il DB non ottiene token utilizzabili.
             db.execute("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                    session_id TEXT PRIMARY KEY, demo_session_id TEXT NOT NULL
+                CREATE TABLE IF NOT EXISTS session_tokens (
+                    token_sha256 TEXT PRIMARY KEY, demo_session_id TEXT NOT NULL UNIQUE,
+                    label TEXT, created_at TEXT NOT NULL
                 )
             """)
             for table in ("mandates", "proposals", "verdicts"):
@@ -46,31 +51,36 @@ class Store:
 
 
 class SessionChanged(Exception):
-    """Il client ha aperto una nuova sessione demo."""
+    """Il mandato appartiene a una sessione demo diversa da quella del token."""
 
 
-def current_session(db: sqlite3.Connection, session_id: str) -> str | None:
+def _token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def new_session(db: sqlite3.Connection, label: str | None = None) -> tuple[str, str]:
+    """Apre una sessione demo pulita: restituisce (demo_session_id, session_token)."""
+    demo_session_id = f"demo_{uuid4().hex}"
+    token = secrets.token_urlsafe(32)  # 256 bit casuali
+    db.execute(
+        "INSERT INTO session_tokens VALUES (?, ?, ?, ?)",
+        (_token_digest(token), demo_session_id, label, datetime.now(timezone.utc).isoformat()),
+    )
+    return demo_session_id, token
+
+
+def session_for_token(db: sqlite3.Connection, token: str) -> str | None:
     row = db.execute(
-        "SELECT demo_session_id FROM sessions WHERE session_id = ?", (session_id,),
+        "SELECT demo_session_id FROM session_tokens WHERE token_sha256 = ?", (_token_digest(token),),
     ).fetchone()
     return row[0] if row else None
 
 
-def new_session(db: sqlite3.Connection, session_id: str) -> str:
-    demo_session_id = f"demo_{uuid4().hex}"
-    db.execute(
-        "INSERT INTO sessions VALUES (?, ?) ON CONFLICT(session_id) "
-        "DO UPDATE SET demo_session_id = excluded.demo_session_id",
-        (session_id, demo_session_id),
-    )
-    return demo_session_id
-
-
-def get_mandate(db: sqlite3.Connection, mandate_id: str, user_id: str) -> dict | None:
+def get_mandate(db: sqlite3.Connection, mandate_id: str, user_id: str, demo_session_id: str) -> dict | None:
     mandate = load_document(db, "mandates", mandate_id)
     if mandate is None or mandate["authorized_by_user"]["user_id"] != user_id:
         return None
-    if current_session(db, mandate["authorized_by_user"]["session_id"]) != mandate["demo_session_id"]:
+    if mandate["demo_session_id"] != demo_session_id:
         raise SessionChanged
     return mandate
 

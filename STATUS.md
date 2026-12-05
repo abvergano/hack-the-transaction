@@ -1,7 +1,7 @@
 # STATUS.md — Lavagna Operativa Live (Sprint 3: 11:55 - 12:40)
 
 ## IN PROGRESS
-- [ ] **Task #5 (Gabriele — Backend Core — Windows Terminale puro, solo `/backend`):**
+- [x] **Task #5 (Gabriele — Backend Core — Windows Terminale puro, solo `/backend`):**
   1. Rendi `POST /api/demo/new-session` pubblico (accetta body `{}` o opzionale `SessionCreateRequest` senza header `X-Session-Token`) e restituisci esattamente `SessionCreateResponse` (`session_token`, `demo_session_id`, `user_id`, `balance: "1250.00"`, `currency: "EUR"`, `execution_mode`) azzerando stato/saldo della nuova sessione ma conservando le sessioni precedenti nella hash-chain SHA-256.
   2. Allinea `POST /api/mandate/preview` (`MandatePreviewRequest`, togliendo limiti di lunghezza troppo stretti sui campi testuali che causano 422) e `POST /api/mandate/confirm` (`MandateConfirmRequest`) ai contratti in `shared/contracts.json`, leggendo `X-Session-Token` dall'header.
   3. Persisti automaticamente la chiave Ed25519 in `backend/.ed25519_key.b64` se `INTENTLOCK_ED25519_PRIVATE_KEY_B64` non e nel `.env`, cosi i riavvii di `uvicorn` non invalidano le firme esistenti.

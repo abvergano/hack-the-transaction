@@ -106,13 +106,16 @@ class ZeroTrustFirewall:
 
     def evaluate_and_pay(
         self, mandate_id: str, proposal_id: str, user_id: str, tamper_mandate_test: bool,
+        demo_session_id: str,
     ) -> dict:
         with self._payment_lock:
-            return self._evaluate(mandate_id, proposal_id, user_id, tamper_mandate_test)
+            return self._evaluate(mandate_id, proposal_id, user_id, tamper_mandate_test, demo_session_id)
 
-    def _evaluate(self, mandate_id: str, proposal_id: str, user_id: str, tamper: bool) -> dict:
+    def _evaluate(
+        self, mandate_id: str, proposal_id: str, user_id: str, tamper: bool, demo_session_id: str,
+    ) -> dict:
         with self._store.transaction() as db:
-            mandate = get_mandate(db, mandate_id, user_id)
+            mandate = get_mandate(db, mandate_id, user_id, demo_session_id)
             proposal = load_document(db, "proposals", proposal_id)
             if mandate is None or proposal is None or proposal["mandate_id"] != mandate_id:
                 raise NotFound

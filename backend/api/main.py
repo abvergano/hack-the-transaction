@@ -3,10 +3,8 @@
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
-from secrets import compare_digest
 import sys
 from typing import Annotated
-from uuid import uuid4
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -23,9 +21,9 @@ from fastapi.responses import JSONResponse
 
 from agent.shopper import ShoppingAgent
 from api.schemas import (
-    AccountBalance, DemoSessionRequest, EvaluateAndPayRequest, FirewallVerdict,
-    MandateConfirmRequest, MandateObject, MandatePreviewRequest, ProposedTransaction,
-    ShopSimulateRequest, Text,
+    AccountBalance, EvaluateAndPayRequest, FirewallVerdict, MandateConfirmRequest, MandateObject,
+    MandatePreviewRequest, ProposedTransaction, SessionCreateRequest, SessionCreateResponse,
+    ShopSimulateRequest,
 )
 from obp.client import OBPClient, OBPError, SIMULATED_FALLBACK
 from security.audit import AuditChain
@@ -33,9 +31,24 @@ from security.firewall import NotFound, ZeroTrustFirewall, format_cents
 from security.keys import ServiceSigner, TrustedKeyRing
 from security.mandate import MandateService, has_expired
 from security.store import (
-    SessionChanged, Store, current_session, demo_balance, get_mandate, load_document,
-    new_session, save_document,
+    SessionChanged, Store, demo_balance, get_mandate, load_document, new_session, save_document,
+    session_for_token,
 )
+
+
+def require_session(request: Request, x_session_token: Annotated[str | None, Header()] = None) -> str:
+    """demo_session_id del token emesso da POST /api/demo/new-session, altrimenti 401."""
+    demo_id = None
+    if x_session_token:
+        with request.app.state.store.transaction() as db:
+            demo_id = session_for_token(db, x_session_token)
+    if demo_id is None:
+        raise HTTPException(401, "Token di sessione mancante o non valido: apri una sessione con "
+                                 "POST /api/demo/new-session.")
+    return demo_id
+
+
+DemoSession = Annotated[str, Depends(require_session)]
 
 
 def create_app(
@@ -67,13 +80,8 @@ def create_app(
         CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
     )
 
-    def require_session(x_session_token: Annotated[str | None, Header()] = None) -> None:
-        expected = os.getenv("INTENTLOCK_SESSION_TOKEN")
-        if not expected:
-            raise HTTPException(503, "Autenticazione IntentLock non configurata.")
-        if not x_session_token or not compare_digest(x_session_token.encode(), expected.encode()):
-            raise HTTPException(401, "Token di sessione mancante o non valido.")
-
+    # Ogni rotta del router richiede il token; FastAPI risolve la dipendenza una sola volta
+    # per richiesta, anche quando l'handler la riceve come parametro (DemoSession).
     router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
 
     @app.exception_handler(SessionChanged)
@@ -111,12 +119,36 @@ def create_app(
                 "audit_chain_valid": audit.verify(db),
             }
 
+    @app.post("/api/demo/new-session", response_model=SessionCreateResponse)
+    def start_session(request: SessionCreateRequest | None = None) -> dict:
+        """Unica rotta /api pubblica: emette token e demo_session_id nuovi.
+
+        La nuova sessione parte pulita (saldo simulato 1250.00, nessun mandato);
+        le sessioni precedenti restano nella hash-chain e nel DB.
+        """
+        label = request.label if request else None
+        balance = obp_client.get_balance()["balance"] if obp_client.mode != SIMULATED_FALLBACK else None
+        with app.state.store.transaction() as db:
+            demo_id, token = new_session(db, label)
+            if balance is None:
+                balance = {"currency": "EUR", "amount": format_cents(demo_balance(db, demo_id))}
+            audit.append(db, "DEMO_SESSION_STARTED", {"type": "HUMAN", "user_id": user_id}, {
+                "demo_session_id": demo_id, "label": label, "execution_mode": obp_client.mode,
+            })
+        return {
+            "session_token": token,
+            "demo_session_id": demo_id,
+            "user_id": user_id,
+            "balance": balance["amount"],
+            "currency": balance["currency"],
+            "execution_mode": obp_client.mode,
+        }
+
     @router.get("/account/balance", response_model=AccountBalance)
-    def account_balance(session_id: Text | None = None) -> dict:
+    def account_balance(demo_id: DemoSession) -> dict:
         if obp_client.mode != SIMULATED_FALLBACK:
             return obp_client.get_balance()
         with app.state.store.transaction() as db:
-            demo_id = current_session(db, session_id) if session_id else None
             return {
                 "bank_id": "demo-bank.intentlock",
                 "account_id": "demo-account-001",
@@ -125,27 +157,18 @@ def create_app(
                 "mode": SIMULATED_FALLBACK,
             }
 
-    @router.post("/demo/new-session")
-    def start_session(request: DemoSessionRequest | None = None) -> dict:
-        session_id = request.session_id if request else f"sess_{uuid4().hex}"
-        with app.state.store.transaction() as db:
-            demo_id = new_session(db, session_id)
-            audit.append(db, "DEMO_SESSION_STARTED", {"type": "HUMAN", "user_id": user_id}, {
-                "session_id": session_id, "demo_session_id": demo_id,
-            })
-        return {"session_id": session_id, "demo_session_id": demo_id, "execution_mode": obp_client.mode}
-
     @router.get("/audit/history")
     def audit_history() -> dict:
         with app.state.store.transaction() as db:
             return {"entries": audit.entries(db)}
 
     @router.post("/mandate/preview", response_model=MandateObject)
-    def preview_mandate(request: MandatePreviewRequest) -> dict:
+    def preview_mandate(request: MandatePreviewRequest, demo_id: DemoSession) -> dict:
         with app.state.store.transaction() as db:
-            demo_id = current_session(db, request.session_id) or new_session(db, request.session_id)
             try:
-                preview = mandate_service.preview(request.model_dump(mode="json"), user_id, demo_id)
+                preview = mandate_service.preview(
+                    {**request.model_dump(mode="json"), "session_id": demo_id}, user_id, demo_id,
+                )
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             save_document(db, "mandates", preview["mandate_id"], preview)
@@ -156,9 +179,11 @@ def create_app(
             return preview
 
     @router.post("/mandate/confirm", response_model=MandateObject)
-    def confirm_mandate(request: MandateConfirmRequest) -> dict:
+    def confirm_mandate(request: MandateConfirmRequest, demo_id: DemoSession) -> dict:
+        if not request.confirmed_by_user:
+            raise HTTPException(400, "Il mandato si firma solo con la conferma esplicita dell'utente.")
         with app.state.store.transaction() as db:
-            existing = get_mandate(db, request.mandate_id, user_id)
+            existing = get_mandate(db, request.mandate_id, user_id, demo_id)
             if existing is None:
                 raise NotFound
             if has_expired(existing):
@@ -175,9 +200,9 @@ def create_app(
             return confirmed
 
     @router.post("/agent/shop", response_model=ProposedTransaction)
-    def agent_shop(request: ShopSimulateRequest) -> dict:
+    def agent_shop(request: ShopSimulateRequest, demo_id: DemoSession) -> dict:
         with app.state.store.transaction() as db:
-            mandate = get_mandate(db, request.mandate_id, user_id)
+            mandate = get_mandate(db, request.mandate_id, user_id, demo_id)
             if mandate is None:
                 raise NotFound
             if mandate["status"] != "CONFIRMED" or has_expired(mandate):
@@ -195,9 +220,9 @@ def create_app(
             return proposal
 
     @router.post("/firewall/evaluate-and-pay", response_model=FirewallVerdict)
-    def evaluate_and_pay(request: EvaluateAndPayRequest) -> dict:
+    def evaluate_and_pay(request: EvaluateAndPayRequest, demo_id: DemoSession) -> dict:
         return app.state.firewall.evaluate_and_pay(
-            request.mandate_id, request.proposal_id, user_id, request.tamper_mandate_test,
+            request.mandate_id, request.proposal_id, user_id, request.tamper_mandate_test, demo_id,
         )
 
     app.include_router(router)

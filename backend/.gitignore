@@ -2,3 +2,4 @@
 .pytest_cache/
 *.pem
 intentlock.sqlite3*
+.ed25519_key.b64*
