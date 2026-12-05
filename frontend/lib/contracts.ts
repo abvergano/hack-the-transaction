@@ -8,74 +8,129 @@ export type Currency = "EUR";
 /** Importo come stringa decimale esatta, es. "100.00" (mai float). */
 export type DecimalString = string;
 
-export interface MandateCreateRequest {
+export interface MandatePreviewRequest {
   user_prompt: string;
+  origin: string;
+  destination: string;
+  /** AAAA-MM-GG */
+  travel_date: string;
+  quantity: number;
   max_amount: DecimalString;
   currency: Currency;
   session_id: string;
 }
+
+export const MANDATE_STATUSES = ["PREVIEW", "CONFIRMED", "CONSUMED", "EXPIRED"] as const;
+export type MandateStatus = (typeof MANDATE_STATUSES)[number];
 
 export interface AuthorizedByUser {
   user_id: string;
   session_id: string;
-  confirmed_prompt_text: string;
+  /** null finché l'utente non conferma l'anteprima. */
+  confirmed_at: string | null;
+}
+
+export interface MandateConstraints {
+  origin: string;
+  destination: string;
+  travel_date: string;
+  quantity: number;
+  max_amount: DecimalString;
+  currency: Currency;
+  allowed_merchant_ids: string[];
+  single_use: boolean;
+  expires_at: string;
 }
 
 export interface MandateObject {
   mandate_id: string;
+  demo_session_id: string;
+  status: MandateStatus;
   authorized_by_user: AuthorizedByUser;
+  constraints: MandateConstraints;
   agent_passport_id: string;
-  allowed_category: string;
-  allowed_merchants: string[];
-  max_amount: DecimalString;
-  currency: Currency;
   canonical_payload_sha256: string;
-  service_signature_ed25519: string;
+  /** null in anteprima: il servizio firma solo dopo la conferma dell'utente. */
+  service_signature_ed25519: string | null;
   public_key_id: string;
-  created_at: string;
 }
+
+export const SHOP_SCENARIOS = [
+  "CLEAN_ROMA",
+  "WRONG_ROUTE_NAPOLI",
+  "SPOOFED_IBAN",
+  "UNVERIFIED_MIRROR",
+] as const;
+
+export type ShopScenario = (typeof SHOP_SCENARIOS)[number];
 
 export interface ShopSimulateRequest {
   mandate_id: string;
-  inject_attack: boolean;
+  scenario: ShopScenario;
 }
 
 export interface ProposedTransaction {
   proposal_id: string;
   mandate_id: string;
   agent_passport_id: string;
+  offer_id: string;
+  merchant_id: string;
   merchant_name: string;
+  merchant_domain: string;
   target_iban: string;
-  category: string;
+  origin: string;
+  destination: string;
+  travel_date: string;
+  quantity: number;
   amount: DecimalString;
   currency: Currency;
   agent_reasoning: string;
+  simulated_environment: boolean;
 }
 
-export type Decision = "APPROVED" | "BLOCKED";
-export type VerdictMode = "LIVE_OBP" | "DEMO_FALLBACK";
+export interface EvaluateAndPayRequest {
+  mandate_id: string;
+  proposal_id: string;
+  /** Test demo: il backend altera il mandato salvato prima di verificarne la firma. */
+  tamper_mandate_test: boolean;
+}
+
+export const FIREWALL_DECISIONS = ["APPROVED", "BLOCKED"] as const;
+export type FirewallDecision = (typeof FIREWALL_DECISIONS)[number];
+export const PAYMENT_STATUSES = ["COMPLETED", "PENDING_VERIFICATION", "REJECTED_BY_BANK", "NOT_SENT"] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+export const EXECUTION_MODES = ["LIVE_OBP", "SIMULATED_FALLBACK"] as const;
+export type ExecutionMode = (typeof EXECUTION_MODES)[number];
 
 export interface FirewallVerdict {
-  decision: Decision;
+  firewall_decision: FirewallDecision;
+  payment_status: PaymentStatus;
+  execution_mode: ExecutionMode;
   signature_verified: boolean;
+  idempotent_replay: boolean;
   risk_score: number;
   reason: string;
   forensic_diff: string;
+  balance_before: DecimalString;
+  balance_after: DecimalString;
   obp_transaction_id: string | null;
   audit_entry_hash_sha256: string;
   prev_audit_hash_sha256: string;
-  mode: VerdictMode;
 }
 
-/**
- * Body di POST /api/firewall/evaluate-and-pay.
- * NON ancora definito in /shared/contracts.json: proposta del frontend,
- * da formalizzare dal Tech Lead. Il mandato viaggia intero perché il
- * Verificatore deve poterne ricontrollare la firma (anche se manomesso).
- */
-export interface FirewallEvaluateRequest {
-  mandate: MandateObject;
-  proposal: ProposedTransaction;
+// ---------------------------------------------------------------------------
+// NON ancora in /shared/contracts.json: proposte del frontend per il Task #3,
+// da formalizzare dal Tech Lead (vedi README, "Punti aperti").
+
+/** Body di POST /api/mandate/confirm. */
+export interface MandateConfirmRequest {
+  mandate_id: string;
+}
+
+/** Risposta di POST /api/demo/new-session: il token va in X-Session-Token. */
+export interface DemoSession {
+  demo_session_id: string;
+  session_token: string;
 }
 
 /**
@@ -84,60 +139,236 @@ export interface FirewallEvaluateRequest {
  * scripts/check-contracts.mjs per rilevare divergenze dal contratto condiviso.
  */
 export const CONTRACT_KEYS = {
-  MandateCreateRequest: ["user_prompt", "max_amount", "currency", "session_id"],
-  MandateObject: [
-    "mandate_id",
-    "authorized_by_user.user_id",
-    "authorized_by_user.session_id",
-    "authorized_by_user.confirmed_prompt_text",
-    "agent_passport_id",
-    "allowed_category",
-    "allowed_merchants",
+  MandatePreviewRequest: [
+    "user_prompt",
+    "origin",
+    "destination",
+    "travel_date",
+    "quantity",
     "max_amount",
     "currency",
+    "session_id",
+  ],
+  MandateObject: [
+    "mandate_id",
+    "demo_session_id",
+    "status",
+    "authorized_by_user.user_id",
+    "authorized_by_user.session_id",
+    "authorized_by_user.confirmed_at",
+    "constraints.origin",
+    "constraints.destination",
+    "constraints.travel_date",
+    "constraints.quantity",
+    "constraints.max_amount",
+    "constraints.currency",
+    "constraints.allowed_merchant_ids",
+    "constraints.single_use",
+    "constraints.expires_at",
+    "agent_passport_id",
     "canonical_payload_sha256",
     "service_signature_ed25519",
     "public_key_id",
-    "created_at",
   ],
-  ShopSimulateRequest: ["mandate_id", "inject_attack"],
+  ShopSimulateRequest: ["mandate_id", "scenario"],
   ProposedTransaction: [
     "proposal_id",
     "mandate_id",
     "agent_passport_id",
+    "offer_id",
+    "merchant_id",
     "merchant_name",
+    "merchant_domain",
     "target_iban",
-    "category",
+    "origin",
+    "destination",
+    "travel_date",
+    "quantity",
     "amount",
     "currency",
     "agent_reasoning",
+    "simulated_environment",
   ],
+  EvaluateAndPayRequest: ["mandate_id", "proposal_id", "tamper_mandate_test"],
   FirewallVerdict: [
-    "decision",
+    "firewall_decision",
+    "payment_status",
+    "execution_mode",
     "signature_verified",
+    "idempotent_replay",
     "risk_score",
     "reason",
     "forensic_diff",
+    "balance_before",
+    "balance_after",
     "obp_transaction_id",
     "audit_entry_hash_sha256",
     "prev_audit_hash_sha256",
-    "mode",
   ],
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_KEYS;
 
-/** Vero se `value` contiene tutte le chiavi del contratto (null ammesso). */
-export function matchesContract(name: ContractName, value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  return CONTRACT_KEYS[name].every((path) => {
+/**
+ * Tipo atteso di ogni campo, per la validazione runtime delle risposte del backend:
+ * un `number` o un `null` dove il contratto vuole una stringa non deve arrivare ai
+ * componenti (che chiamerebbero .trim, .length o .map e andrebbero in crash).
+ */
+export type FieldSpec =
+  | "string"
+  | "string|null"
+  /** Stringa decimale con 2 cifre, es. "65.00" (mai number). */
+  | "decimal"
+  /** Come "decimal" ma può essere negativa (saldi di conto). */
+  | "signed-decimal"
+  /** 64 caratteri esadecimali. */
+  | "sha256"
+  | "integer"
+  | "boolean"
+  | "string[]"
+  /** Enum: uno dei valori elencati. */
+  | readonly string[];
+
+type ContractPath<K extends ContractName> = (typeof CONTRACT_KEYS)[K][number];
+
+export const CONTRACT_FIELD_TYPES: { [K in ContractName]: Record<ContractPath<K>, FieldSpec> } = {
+  MandatePreviewRequest: {
+    user_prompt: "string",
+    origin: "string",
+    destination: "string",
+    travel_date: "string",
+    quantity: "integer",
+    max_amount: "decimal",
+    currency: "string",
+    session_id: "string",
+  },
+  MandateObject: {
+    mandate_id: "string",
+    demo_session_id: "string",
+    status: MANDATE_STATUSES,
+    "authorized_by_user.user_id": "string",
+    "authorized_by_user.session_id": "string",
+    "authorized_by_user.confirmed_at": "string|null",
+    "constraints.origin": "string",
+    "constraints.destination": "string",
+    "constraints.travel_date": "string",
+    "constraints.quantity": "integer",
+    "constraints.max_amount": "decimal",
+    "constraints.currency": "string",
+    "constraints.allowed_merchant_ids": "string[]",
+    "constraints.single_use": "boolean",
+    "constraints.expires_at": "string",
+    agent_passport_id: "string",
+    canonical_payload_sha256: "sha256",
+    service_signature_ed25519: "string|null",
+    public_key_id: "string",
+  },
+  ShopSimulateRequest: {
+    mandate_id: "string",
+    scenario: SHOP_SCENARIOS,
+  },
+  ProposedTransaction: {
+    proposal_id: "string",
+    mandate_id: "string",
+    agent_passport_id: "string",
+    offer_id: "string",
+    merchant_id: "string",
+    merchant_name: "string",
+    merchant_domain: "string",
+    target_iban: "string",
+    origin: "string",
+    destination: "string",
+    travel_date: "string",
+    quantity: "integer",
+    amount: "decimal",
+    currency: "string",
+    agent_reasoning: "string",
+    simulated_environment: "boolean",
+  },
+  EvaluateAndPayRequest: {
+    mandate_id: "string",
+    proposal_id: "string",
+    tamper_mandate_test: "boolean",
+  },
+  FirewallVerdict: {
+    firewall_decision: FIREWALL_DECISIONS,
+    payment_status: PAYMENT_STATUSES,
+    execution_mode: EXECUTION_MODES,
+    signature_verified: "boolean",
+    idempotent_replay: "boolean",
+    risk_score: "integer",
+    reason: "string",
+    forensic_diff: "string",
+    balance_before: "signed-decimal",
+    balance_after: "signed-decimal",
+    obp_transaction_id: "string|null",
+    audit_entry_hash_sha256: "sha256",
+    prev_audit_hash_sha256: "sha256",
+  },
+};
+
+const DECIMAL = /^\d{1,9}\.\d{2}$/;
+const SIGNED_DECIMAL = /^-?\d{1,9}\.\d{2}$/;
+const SHA256 = /^[0-9a-f]{64}$/i;
+
+function describeValue(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "string") return `"${value.length > 24 ? `${value.slice(0, 24)}…` : value}"`;
+  return typeof value;
+}
+
+/** null se `value` rispetta lo spec, altrimenti cosa ci si aspettava. */
+function checkField(spec: FieldSpec, value: unknown): string | null {
+  if (typeof spec !== "string") {
+    return typeof value === "string" && spec.includes(value) ? null : `uno tra ${spec.join(", ")}`;
+  }
+  switch (spec) {
+    case "string":
+      return typeof value === "string" ? null : "stringa";
+    case "string|null":
+      return value === null || typeof value === "string" ? null : "stringa o null";
+    case "decimal":
+      return typeof value === "string" && DECIMAL.test(value) ? null : 'stringa decimale (es. "65.00")';
+    case "signed-decimal":
+      return typeof value === "string" && SIGNED_DECIMAL.test(value) ? null : 'stringa decimale (es. "1250.00")';
+    case "sha256":
+      return typeof value === "string" && SHA256.test(value) ? null : "hash SHA-256 esadecimale (64 caratteri)";
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value) ? null : "intero";
+    case "boolean":
+      return typeof value === "boolean" ? null : "booleano";
+    case "string[]":
+      return Array.isArray(value) && value.every((item) => typeof item === "string") ? null : "array di stringhe";
+  }
+}
+
+/**
+ * Violazioni del contratto in `value`: chiavi mancanti e campi di tipo sbagliato.
+ * Array vuoto = risposta conforme.
+ */
+export function contractViolations(name: ContractName, value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return ["la risposta non è un oggetto JSON"];
+  }
+  const specs = CONTRACT_FIELD_TYPES[name] as Record<string, FieldSpec>;
+  const problems: string[] = [];
+  for (const path of CONTRACT_KEYS[name]) {
     let cursor: unknown = value;
+    let missing = false;
     for (const part of path.split(".")) {
       if (typeof cursor !== "object" || cursor === null || !(part in cursor)) {
-        return false;
+        missing = true;
+        break;
       }
       cursor = (cursor as Record<string, unknown>)[part];
     }
-    return cursor !== undefined;
-  });
+    if (missing || cursor === undefined) {
+      problems.push(`${path} mancante`);
+      continue;
+    }
+    const expected = checkField(specs[path], cursor);
+    if (expected) problems.push(`${path}: atteso ${expected}, ricevuto ${describeValue(cursor)}`);
+  }
+  return problems;
 }

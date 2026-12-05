@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { DataSource } from "@/lib/api";
+import type { Mode } from "@/lib/api";
 import { middleTruncate } from "@/lib/format";
 
 export type Tone = "owner" | "agent" | "verifier";
@@ -20,17 +20,14 @@ export function Column({
 }: {
   step: number;
   title: string;
-  actor: string;
+  actor: ReactNode;
   tone: Tone;
   className?: string;
   children: ReactNode;
 }) {
   const titleId = `step-${step}-title`;
   return (
-    <section
-      aria-labelledby={titleId}
-      className={`flex min-w-0 flex-col gap-5 px-6 py-7 xl:px-8 ${className}`}
-    >
+    <section aria-labelledby={titleId} className={`flex min-w-0 flex-col gap-5 px-6 py-7 xl:px-8 ${className}`}>
       <header className="flex items-start gap-4">
         <span
           aria-hidden="true"
@@ -39,7 +36,7 @@ export function Column({
           {step}
         </span>
         <div>
-          <h2 id={titleId} className="text-[1.375rem] leading-tight font-semibold">
+          <h2 id={titleId} className="text-[1.625rem] leading-tight font-semibold">
             <span className="sr-only">Passo {step}: </span>
             {title}
           </h2>
@@ -85,15 +82,28 @@ export function ActionButton({
   );
 }
 
-export function SourceTag({ source }: { source: DataSource }) {
-  const live = source === "backend";
+export function SecondaryButton({
+  children,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      className={`inline-flex min-h-10 items-center justify-center rounded-[3px] border border-ink/25 px-3.5 py-2 text-sm font-medium transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Da dove arriva un dato: backend reale o simulazione offline. Sempre visibile. */
+export function ModeTag({ mode }: { mode: Mode }) {
+  const live = mode === "live";
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft">
-      <span
-        aria-hidden="true"
-        className={`size-1.5 rounded-full ${live ? "bg-pass" : "bg-agent"}`}
-      />
-      {live ? "Dal backend" : "Simulato in locale"}
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${live ? "bg-pass" : "bg-agent"}`} />
+      {live ? "Dal backend reale" : "Simulazione offline"}
     </span>
   );
 }
@@ -125,16 +135,28 @@ export function AgentBadge({ passportId }: { passportId: string }) {
         <circle cx="8" cy="6.5" r="2.2" />
         <path d="M4.8 11.5h6.4" />
       </svg>
-      <span className="font-semibold">Agente AI</span>
+      <span className="font-semibold">Agente AI Delegato</span>
       <Hash value={passportId} head={8} tail={4} className="text-ink" />
     </span>
   );
 }
 
-export function ErrorNote({ children }: { children: ReactNode }) {
+export interface ShownError {
+  title: string;
+  detail: string;
+  endpoint?: string;
+  hint?: string;
+}
+
+/** Errore reale del backend o della simulazione: titolo, chiamata, dettaglio, cosa fare. */
+export function ErrorPanel({ error, action }: { error: ShownError; action?: ReactNode }) {
   return (
-    <p role="alert" className="border-l-[3px] border-block pl-3 text-sm text-block">
-      {children}
-    </p>
+    <div role="alert" className="rounded-[3px] border-l-[3px] border-block bg-block-wash/60 px-3.5 py-3 text-sm">
+      <p className="font-semibold text-block">{error.title}</p>
+      {error.endpoint && <p className="mt-0.5 font-mono text-[0.8125rem] text-ink-soft">{error.endpoint}</p>}
+      <p className="mt-1 break-words">{error.detail}</p>
+      {error.hint && <p className="mt-1.5 text-ink-soft">{error.hint}</p>}
+      {action && <div className="mt-2.5">{action}</div>}
+    </div>
   );
 }
