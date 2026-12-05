@@ -46,6 +46,10 @@ def live_bank(payment, calls):
     (httpx.Response(400, json={"message": "OBP-40001: Insufficient funds."}),
      "REJECTED_BY_BANK", ["400", "OBP-40001"]),
     (httpx.Response(500, text="<html>boom</html>"), "PENDING_VERIFICATION", ["500"]),
+    (httpx.Response(429), "REJECTED_BY_BANK", ["429"]),
+    (httpx.Response(408), "PENDING_VERIFICATION", ["408"]),
+    (httpx.Response(307, json={"status": "COMPLETED", "transaction_ids": ["obp-tx"]}),
+     "PENDING_VERIFICATION", ["307"]),
 ])
 def test_live_payment_states_are_explicit(tmp_path, payment, expected, in_reason):
     calls = []
@@ -136,7 +140,17 @@ def test_expired_token_is_refreshed_once_then_reported(tmp_path):
         assert len(calls) == 1
 
 
-def test_no_secret_reaches_responses_logs_or_sqlite(tmp_path, caplog):
+@pytest.mark.parametrize(("payment", "expected"), [
+    (httpx.Response(400, json={"message": f"OBP-50000: {TOKEN} test-password test-key"}),
+     "REJECTED_BY_BANK"),
+    (httpx.Response(400, json={"message": "OBP-50000: " + "x" * 182 + TOKEN}),
+     "REJECTED_BY_BANK"),
+    (httpx.Response(201, json={"status": "INITIATED", "id": TOKEN, "challenge": {"id": "ch"}}),
+     "PENDING_VERIFICATION"),
+    (httpx.Response(201, json={"status": "COMPLETED", "transaction_ids": [TOKEN]}),
+     "PENDING_VERIFICATION"),
+])
+def test_no_secret_reaches_responses_logs_or_sqlite(tmp_path, caplog, payment, expected):
     caplog.set_level(logging.DEBUG)
     bodies = []
 
@@ -145,8 +159,7 @@ def test_no_secret_reaches_responses_logs_or_sqlite(tmp_path, caplog):
             return httpx.Response(200, json={"token": TOKEN})
         if request.method == "GET":
             return httpx.Response(200, json=BALANCE)
-        # OBP che ripete i segreti nel messaggio d'errore: vanno oscurati.
-        return httpx.Response(400, json={"message": f"OBP-50000: bad {TOKEN} test-password test-key"})
+        return payment
 
     path = tmp_path / "live.sqlite3"
     with TestClient(create_app(database=path, obp=bank(handle))) as api:
@@ -154,15 +167,17 @@ def test_no_secret_reaches_responses_logs_or_sqlite(tmp_path, caplog):
         open_session(api)
         proposal = shop(api, create_mandate(api))
         verdict = evaluate(api, proposal)
-        assert verdict["payment_status"] == "REJECTED_BY_BANK"
-        assert "OBP-50000" in verdict["reason"]
+        assert verdict["payment_status"] == expected
+        assert verdict["obp_transaction_id"] is None
+        if expected == "REJECTED_BY_BANK":
+            assert "OBP-50000" in verdict["reason"]
         bodies += [json.dumps(verdict), api.get("/api/audit/history").text, api.get("/health").text,
                    api.get("/api/account/balance").text]
 
     private_key = (tmp_path / ".ed25519_key.b64").read_text(encoding="ascii").strip()
     session_token = api.headers["X-Session-Token"]
     database = b"".join(p.read_bytes() for p in tmp_path.glob("live.sqlite3*")).decode("latin-1")
-    for secret in (TOKEN, "test-password", "test-key", private_key):
+    for secret in (TOKEN, TOKEN[:5], "test-password", "test-key", private_key):
         assert secret not in database
         assert secret not in caplog.text
         assert all(secret not in body for body in bodies)
