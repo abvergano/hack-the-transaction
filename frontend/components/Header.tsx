@@ -3,6 +3,10 @@ import { BACKEND_CONFIGURED, OFFLINE_ALLOWED, type Mode, type Session } from "@/
 import type { DecimalString, ExecutionMode } from "@/lib/contracts";
 import { formatAmount } from "@/lib/format";
 import { Hash, executionKind, type ExecutionKind } from "./ui";
+import { Seal } from "./Seal";
+
+/** Marchio: il sigillo dello SHA-256 della parola "IntentLock". */
+const BRAND_SEAL = "5d860cfdadafefa2bce7abe47d7ec54f98a9a996f8d5d460049950651f93ee83";
 
 export type BackendStatus = "checking" | "online" | "unreachable" | "error" | "unconfigured";
 
@@ -136,7 +140,10 @@ export function Header({
     <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 px-6 pt-7 pb-6 xl:px-8">
       <div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <h1 className="font-wide text-[2.125rem] leading-none font-extrabold tracking-[-0.01em]">IntentLock</h1>
+          <h1 className="flex items-center gap-3 font-wide text-[2.5rem] leading-none font-extrabold tracking-[-0.015em]">
+            <Seal hash={BRAND_SEAL} microtext={false} bold className="-my-2 size-14 shrink-0" />
+            IntentLock
+          </h1>
           <ModeSwitch value={mode} kind={kind} onChange={onModeChange} disabled={busy} />
           <p aria-live="polite" className="sr-only">
             {kind ? `Payment execution: ${EXECUTION_STATE[kind].label}` : ""}

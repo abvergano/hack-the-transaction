@@ -11,6 +11,7 @@ import {
   SecondaryButton,
   type ShownError,
 } from "./ui";
+import { Seal, SealPlaceholder } from "./Seal";
 
 export type SignatureState = "pending" | "verified" | "failed";
 
@@ -112,11 +113,14 @@ function PreviewCard({
 }) {
   return (
     <article aria-labelledby="preview-title" className="flex flex-col gap-4 rounded-[4px] border border-owner/40 bg-surface px-5 py-5">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id="preview-title" className="text-lg font-semibold">
-          Preview to confirm
-        </h3>
-        <span className="text-sm text-ink-soft">Not signed yet</span>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h3 id="preview-title" className="text-lg font-semibold">
+            Preview to confirm
+          </h3>
+          <p className="text-sm text-ink-soft">Not signed yet</p>
+        </div>
+        <SealPlaceholder className="-mt-1 size-24 shrink-0">The seal appears when you confirm</SealPlaceholder>
       </header>
       <Quote text={prompt} />
       <ConstraintList mandate={preview} />
@@ -157,9 +161,21 @@ function MandateEnvelope({
   return (
     <article aria-label="Signed mandate" className="security-tint rounded-[6px] border border-tint p-2.5">
       <div className="flex flex-col gap-5 rounded-[3px] bg-surface px-5 py-5">
-        <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h3 className="text-lg font-semibold">Signed mandate</h3>
-          <Hash value={mandate.mandate_id} className="text-ink-soft" />
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0 pt-1">
+            <h3 className="text-[1.375rem] leading-tight font-semibold">Signed mandate</h3>
+            <Hash value={mandate.mandate_id} className="text-ink-soft" />
+            <p className="mt-2 max-w-[24ch] text-sm leading-snug text-seal">
+              Seal drawn from the SHA-256 of these exact constraints.
+            </p>
+          </div>
+          {/* Premuto sull'angolo della busta, come un timbro a secco: si inchiostra alla firma. */}
+          <Seal
+            hash={mandate.canonical_payload_sha256}
+            animate
+            label={`Seal of the signed mandate, SHA-256 ${mandate.canonical_payload_sha256.slice(0, 8)}`}
+            className="-mt-9 -mr-9 size-36 shrink-0 rounded-full bg-surface drop-shadow-[0_1px_0_var(--color-tint)]"
+          />
         </header>
 
         <Layer bar="border-owner" title="Confirmed by you" titleClass="text-owner">

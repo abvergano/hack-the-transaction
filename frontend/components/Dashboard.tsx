@@ -38,6 +38,9 @@ import { VerifierPanel } from "./VerifierPanel";
 type Panel = "mandate" | "agent" | "verify";
 type Busy = "session" | "preview" | "confirm" | "shop" | "verify" | null;
 
+/** Scenario selezionato all'apertura di ogni sessione: la demo parte da un caso bloccato. */
+const DEFAULT_SCENARIO: DemoScenarioId = "WRONG_ROUTE_NAPOLI";
+
 const NO_MOCK_HINT = "No simulated data was used in its place.";
 // Il contratto ammette solo LIVE_OBP e SIMULATED_FALLBACK: in offline il registro dice cosa succede davvero.
 const OFFLINE_EXECUTION = "simulated in browser";
@@ -134,7 +137,7 @@ export function Dashboard() {
   const [prompt, setPrompt] = useState("");
   const [preview, setPreview] = useState<MandateObject | null>(null);
   const [mandate, setMandate] = useState<MandateObject | null>(null);
-  const [scenarioId, setScenarioId] = useState<DemoScenarioId>("WRONG_ROUTE_NAPOLI");
+  const [scenarioId, setScenarioId] = useState<DemoScenarioId>(DEFAULT_SCENARIO);
   const [proposal, setProposal] = useState<{ data: ProposedTransaction; scenarioId: DemoScenarioId } | null>(null);
   const [verdict, setVerdict] = useState<FirewallVerdict | null>(null);
   /** Il firewall ha approvato: il mandato monouso è stato speso (anche se la banca rifiuta). */
@@ -184,6 +187,9 @@ export function Dashboard() {
     setVerdict(null);
     setConsumed(false);
     setErrors({});
+    // Ogni sessione riparte dallo scenario d'apertura della demo: se restasse Roma, il primo
+    // verdetto sarebbe un'approvazione e il mandato monouso finirebbe prima dei casi bloccati.
+    setScenarioId(DEFAULT_SCENARIO);
   }, []);
 
   /**
