@@ -393,6 +393,11 @@ function Verdict({
   const live = executionKind(mode, verdict.execution_mode) === "live";
   const payment = PAYMENT[verdict.payment_status] ?? { label: verdict.payment_status, pill: "border-2 border-ink/60 text-ink" };
   const note = paymentNote(verdict, live);
+  const pill = (
+    <span className={`inline-flex items-center rounded-[3px] px-3 py-1 text-lg leading-snug font-semibold ${payment.pill}`}>
+      {payment.label}
+    </span>
+  );
   const comparison = (
     <Comparison rows={comparisonRows(mandate, proposal, verdict, mode === "offline")} outcome={outcome} />
   );
@@ -412,11 +417,20 @@ function Verdict({
         <h3 id="firewall-title" className="text-sm font-semibold">
           Firewall decision
         </h3>
+        {/* Pagamento completato: l'esito sale accanto al timbro, così resta sopra la piega anche in ?pitch. */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <p
-          className={`stamp font-wide self-start rounded-[4px] border-4 border-double px-4 py-2 text-[2.25rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
+          className={`stamp font-wide rounded-[4px] border-4 border-double px-4 py-2 text-[2.25rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
         >
           {outcome === "blocked" ? "Blocked" : "Approved"}
         </p>
+        {outcome === "completed" && (
+          <p>
+            <span className="sr-only">Payment: </span>
+            {pill}
+          </p>
+        )}
+        </div>
         {outcome === "unconfirmed" && (
           <p className="max-w-[58ch] text-[0.9375rem] leading-snug font-semibold">
             The firewall let the mandate through, but the payment is not completed: what counts is the bank&apos;s
@@ -433,11 +447,7 @@ function Verdict({
         <h3 id="obp-title" className="text-sm font-semibold">
           {live ? "Payment on Open Bank Project" : "Payment (simulated, nothing sent to Open Bank Project)"}
         </h3>
-        <p>
-          <span className={`inline-flex items-center rounded-[3px] px-3 py-1 text-lg leading-snug font-semibold ${payment.pill}`}>
-            {payment.label}
-          </span>
-        </p>
+        {outcome !== "completed" && <p>{pill}</p>}
         {note && <p className="text-sm text-ink-soft">{note}</p>}
         <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-sm">
           <dt className="text-ink-soft">Transaction ID</dt>
