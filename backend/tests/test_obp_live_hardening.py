@@ -29,6 +29,7 @@ def live_bank(payment, calls):
         if request.url.path == "/my/logins/direct":
             return httpx.Response(200, json={"token": TOKEN})
         if request.method == "GET":
+            assert request.url.path == "/obp/v5.1.0/banks/sender-bank/accounts/sender-account/owner/account"
             return httpx.Response(200, json=BALANCE)
         calls.append(request)
         return payment
