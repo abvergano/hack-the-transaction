@@ -65,15 +65,15 @@ class OBPClient:
 
     def login(self) -> str:
         if any(value.strip() in PLACEHOLDERS for value in (self._consumer_key, self.username, self._password)):
-            raise OBPError("Credenziali OBP live mancanti.")
+            raise OBPError("Live OBP credentials are missing.")
         header = (
             f'DirectLogin username="{self.username}",password="{self._password}",'
             f'consumer_key="{self._consumer_key}"'
         )
         response = self._http.post("/my/logins/direct", headers={"Authorization": header})
-        token = self._checked(response, "il DirectLogin").get("token")
+        token = self._checked(response, "the DirectLogin").get("token")
         if not isinstance(token, str) or not token:
-            raise OBPError("Direct Login senza token.")
+            raise OBPError("DirectLogin returned no token.")
         self._token = token
         return token
 
@@ -82,9 +82,9 @@ class OBPClient:
         try:
             data = response.json()
         except ValueError as exc:
-            raise OBPError("Risposta OBP con JSON non valido.") from exc
+            raise OBPError("OBP response with invalid JSON.") from exc
         if not isinstance(data, dict):
-            raise OBPError("Risposta OBP con formato inatteso.")
+            raise OBPError("OBP response in an unexpected format.")
         return data
 
     def _public_identifier(self, value: object, request_token: str | None = None) -> str | None:
@@ -105,12 +105,12 @@ class OBPClient:
         code = self._public_identifier(match[1], request_token) if match else None
         text = f"HTTP {response.status_code}" + (f": {code}" if code else "")
         if response.status_code == 401:
-            text += " - token DirectLogin scaduto o credenziali non valide"
+            text += " - DirectLogin token expired or invalid credentials"
         return text
 
     def _checked(self, response: httpx.Response, action: str) -> dict:
         if not response.is_success:
-            raise OBPError(f"OBP ha rifiutato {action} ({self._diagnostic(response)}).")
+            raise OBPError(f"OBP rejected {action} ({self._diagnostic(response)}).")
         return self._object(response)
 
     def _auth_headers(self, token: str | None = None) -> dict[str, str]:
@@ -121,7 +121,7 @@ class OBPClient:
         if response.status_code == 401:
             self._token = None
             response = self._http.get(path, headers=self._auth_headers())
-        return self._checked(response, "la lettura del conto")
+        return self._checked(response, "the account read")
 
     def _resolve_account(self) -> tuple[str, str]:
         if not (self._bank_id and self._account_id):
@@ -130,9 +130,9 @@ class OBPClient:
                 account = data["accounts"][0]
                 self._bank_id, self._account_id = account["bank_id"], account["id"]
             except (KeyError, IndexError, TypeError) as exc:
-                raise OBPError("Nessun conto OBP disponibile.") from exc
+                raise OBPError("No OBP account available.") from exc
         if self._public_identifier(self._bank_id) is None or self._public_identifier(self._account_id) is None:
-            raise OBPError("Conto OBP non valido.")
+            raise OBPError("Invalid OBP account.")
         return self._bank_id, self._account_id
 
     def get_balance(self) -> dict:
@@ -147,7 +147,7 @@ class OBPClient:
             if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
                 raise ValueError
         except (KeyError, IndexError, TypeError, ArithmeticError, ValueError) as exc:
-            raise OBPError("Saldo OBP in formato inatteso.") from exc
+            raise OBPError("OBP balance in an unexpected format.") from exc
         return {
             "bank_id": bank_id,
             "account_id": account_id,
@@ -180,25 +180,25 @@ class OBPClient:
             "value": {"currency": currency, "amount": amount},
             "description": description,
         }
-        pending = PaymentResult("PENDING_VERIFICATION", "Esito da verificare prima di riprovare.")
+        pending = PaymentResult("PENDING_VERIFICATION", "Outcome must be verified before retrying.")
         try:
             # Una richiesta di pagamento non viene mai ritentata in automatico.
             response = self._http.post(path, headers=self._auth_headers(request_token), json=body)
             if not response.is_success:
                 diagnostic = self._diagnostic(response, request_token)
                 if response.is_client_error and response.status_code != 408:
-                    return PaymentResult("REJECTED_BY_BANK", f"Pagamento rifiutato da OBP ({diagnostic}).")
+                    return PaymentResult("REJECTED_BY_BANK", f"Payment rejected by OBP ({diagnostic}).")
                 # 408, 5xx e redirect non confermano l'esito del pagamento.
-                return PaymentResult("PENDING_VERIFICATION", f"{pending.reason} OBP ha risposto {diagnostic}.")
+                return PaymentResult("PENDING_VERIFICATION", f"{pending.reason} OBP responded {diagnostic}.")
             data = self._object(response)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
-            return PaymentResult("NOT_SENT", "Connessione a OBP non stabilita.")
+            return PaymentResult("NOT_SENT", "Connection to OBP not established.")
         except (httpx.HTTPError, OBPError):
             return pending
 
         status = data.get("status")
         if status in ("REJECTED", "FAILED", "CANCELLED"):
-            return PaymentResult("REJECTED_BY_BANK", f"Pagamento rifiutato da OBP ({status}).")
+            return PaymentResult("REJECTED_BY_BANK", f"Payment rejected by OBP ({status}).")
         transaction_ids = data.get("transaction_ids")
         raw_transaction_id = (
             transaction_ids[0]
@@ -207,12 +207,12 @@ class OBPClient:
         )
         transaction_id = self._public_identifier(raw_transaction_id, request_token)
         if status == "COMPLETED" and transaction_id:
-            return PaymentResult("COMPLETED", "Pagamento confermato da OBP.", transaction_id)
+            return PaymentResult("COMPLETED", "Payment confirmed by OBP.", transaction_id)
         if status == "INITIATED" or data.get("challenge") or data.get("challenges"):
             request_id = self._public_identifier(data.get("id"), request_token)
             reference = f" (transaction request {request_id})" if request_id else ""
             return PaymentResult(
                 "PENDING_VERIFICATION",
-                f"OBP richiede la challenge SANDBOX_TAN{reference}: pagamento non ancora eseguito. {pending.reason}",
+                f"OBP requires the SANDBOX_TAN challenge{reference}: payment not executed yet. {pending.reason}",
             )
         return pending

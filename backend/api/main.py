@@ -43,7 +43,7 @@ def require_session(request: Request, x_session_token: Annotated[str | None, Hea
         with request.app.state.store.transaction() as db:
             demo_id = session_for_token(db, x_session_token)
     if demo_id is None:
-        raise HTTPException(401, "Token di sessione mancante o non valido: apri una sessione con "
+        raise HTTPException(401, "Missing or invalid session token: open a session with "
                                  "POST /api/demo/new-session.")
     return demo_id
 
@@ -86,11 +86,11 @@ def create_app(
 
     @app.exception_handler(SessionChanged)
     def session_changed(_request: Request, _exc: SessionChanged) -> JSONResponse:
-        return JSONResponse({"detail": "Il mandato appartiene a una sessione demo precedente."}, 409)
+        return JSONResponse({"detail": "The mandate belongs to a previous demo session."}, 409)
 
     @app.exception_handler(NotFound)
     def resource_not_found(_request: Request, _exc: NotFound) -> JSONResponse:
-        return JSONResponse({"detail": "Mandato o proposta non trovati."}, 404)
+        return JSONResponse({"detail": "Mandate or proposal not found."}, 404)
 
     @app.exception_handler(OBPError)
     @app.exception_handler(httpx.HTTPError)
@@ -99,11 +99,11 @@ def create_app(
         status = 502
         if isinstance(exc, httpx.TimeoutException):
             status = 504
-            detail = "Timeout OBP prima dell'invio del pagamento."
+            detail = "OBP timed out before the payment was sent."
         elif isinstance(exc, OBPError):
             detail = str(exc)
         else:
-            detail = "Errore di connessione a OBP."
+            detail = "OBP connection error."
         return JSONResponse({"detail": detail}, status)
 
     @app.get("/health")
@@ -180,13 +180,13 @@ def create_app(
     @router.post("/mandate/confirm", response_model=MandateObject)
     def confirm_mandate(request: MandateConfirmRequest, demo_id: DemoSession) -> dict:
         if not request.confirmed_by_user:
-            raise HTTPException(400, "Il mandato si firma solo con la conferma esplicita dell'utente.")
+            raise HTTPException(400, "The mandate is signed only with the user's explicit confirmation.")
         with app.state.store.transaction() as db:
             existing = get_mandate(db, request.mandate_id, user_id, demo_id)
             if existing is None:
                 raise NotFound
             if has_expired(existing):
-                raise HTTPException(409, "Il mandato è scaduto.")
+                raise HTTPException(409, "The mandate has expired.")
             if existing["status"] == "CONFIRMED":
                 return existing
             confirmed = mandate_service.confirm(existing)
@@ -205,9 +205,9 @@ def create_app(
             if mandate is None:
                 raise NotFound
             if mandate["status"] != "CONFIRMED" or has_expired(mandate):
-                raise HTTPException(409, "È richiesto un mandato confermato e non scaduto.")
+                raise HTTPException(409, "A confirmed, unexpired mandate is required.")
             if load_document(db, "verdicts", request.mandate_id) is not None:
-                raise HTTPException(409, "Il mandato è già stato usato.")
+                raise HTTPException(409, "The mandate has already been used.")
             proposal = agent.shop(mandate, request.scenario)
             save_document(db, "proposals", proposal["proposal_id"], proposal)
             audit.append(db, "AGENT_PROPOSAL", {

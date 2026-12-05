@@ -24,7 +24,7 @@ MERCHANT_DIRECTORY = {
         "account_id": os.getenv("OBP_MERCHANT_TRENITALIA_ACCOUNT_ID", ""),
     },
 }
-PENDING_REASON = "Esito da verificare prima di riprovare."
+PENDING_REASON = "Outcome must be verified before retrying."
 
 
 def format_cents(cents: int) -> str:
@@ -81,27 +81,27 @@ class ZeroTrustFirewall:
 
         findings = []
         if mandate["status"] != "CONFIRMED" or not constraints["single_use"]:
-            findings.append("Il mandato non è confermato per uso singolo.")
+            findings.append("The mandate is not confirmed for single use.")
         if has_expired(mandate):
-            findings.append("Il mandato è scaduto.")
+            findings.append("The mandate has expired.")
         if proposal["agent_passport_id"] != mandate["agent_passport_id"]:
-            findings.append("Agente privo di delega per il mandato.")
+            findings.append("The agent has no delegation for this mandate.")
         merchant = MERCHANT_DIRECTORY.get(proposal["merchant_id"])
         if merchant is None or proposal["merchant_id"] not in constraints["allowed_merchant_ids"]:
-            findings.append("merchant_id: esercente non autorizzato.")
+            findings.append("merchant_id: merchant not authorized.")
         else:
             if proposal["target_iban"] != merchant["iban"]:
-                findings.append("target_iban: IBAN diverso dal registro verificato.")
+                findings.append("target_iban: IBAN differs from the verified registry.")
             if proposal["merchant_domain"] != merchant["domain"]:
-                findings.append("merchant_domain: dominio assente dal registro verificato.")
+                findings.append("merchant_domain: domain missing from the verified registry.")
         offer = CATALOG.get(proposal["offer_id"])
         if offer is None or any(proposal[field] != expected for field, expected in asdict(offer).items()):
-            findings.append("offer_id: i dati della proposta non corrispondono al catalogo.")
+            findings.append("offer_id: proposal data does not match the catalog.")
         for field in ("origin", "destination", "travel_date", "quantity", "currency"):
             if proposal[field] != constraints[field]:
-                findings.append(f"{field}: valore diverso da quello autorizzato.")
+                findings.append(f"{field}: value differs from the authorized one.")
         if not 0 < Decimal(proposal["amount"]) <= Decimal(constraints["max_amount"]):
-            findings.append("amount: importo fuori dal tetto autorizzato.")
+            findings.append("amount: amount exceeds the authorized limit.")
         return True, findings
 
     def evaluate_and_pay(
@@ -140,7 +140,7 @@ class ZeroTrustFirewall:
                 "signature_verified": signature_verified,
                 "idempotent_replay": False,
                 "risk_score": 100 if findings else 0,
-                "reason": "Pagamento bloccato." if findings else "Mandato e offerta verificati.",
+                "reason": "Payment blocked." if findings else "Mandate and offer verified.",
                 "forensic_diff": "\n".join(findings),
                 "balance_before": balance,
                 "balance_after": balance,
@@ -152,12 +152,12 @@ class ZeroTrustFirewall:
             if not live:
                 amount_cents = int(Decimal(proposal["amount"]) * 100)
                 if amount_cents > cents:
-                    verdict.update(payment_status="REJECTED_BY_BANK", reason="Saldo simulato insufficiente.")
+                    verdict.update(payment_status="REJECTED_BY_BANK", reason="Insufficient simulated balance.")
                 else:
                     set_demo_balance(db, mandate["demo_session_id"], cents - amount_cents)
                     verdict.update(
                         payment_status="COMPLETED",
-                        reason="Pagamento simulato completato.",
+                        reason="Simulated payment completed.",
                         balance_after=format_cents(cents - amount_cents),
                         obp_transaction_id=f"demo-tx-{uuid4().hex}",
                     )
@@ -165,13 +165,13 @@ class ZeroTrustFirewall:
 
             merchant = MERCHANT_DIRECTORY[proposal["merchant_id"]]
             if not (merchant["bank_id"] and merchant["account_id"]):
-                raise OBPError("Conto OBP del beneficiario non configurato.")
+                raise OBPError("Beneficiary OBP account not configured.")
             payment_request = self._obp.prepare_payment()
             # L'esito provvisorio viene salvato prima del POST, anche in caso di riavvio.
             self._record(db, mandate_id, mandate, proposal, {
                 **verdict,
                 "payment_status": "PENDING_VERIFICATION",
-                "reason": f"{PENDING_REASON} Saldo riportato: ultima lettura prima dell'invio.",
+                "reason": f"{PENDING_REASON} Balance shown: last reading before sending.",
             })
 
         result = self._obp.make_payment(
@@ -191,6 +191,6 @@ class ZeroTrustFirewall:
             try:
                 verdict["balance_after"] = self._obp.get_balance()["balance"]["amount"]
             except (httpx.HTTPError, OBPError):
-                verdict["reason"] += " Saldo dopo l'invio non disponibile. Riportato l'ultimo saldo verificato."
+                verdict["reason"] += " Balance after sending unavailable. Showing the last verified balance."
         with self._store.transaction() as db:
             return self._record(db, mandate_id, mandate, proposal, verdict)

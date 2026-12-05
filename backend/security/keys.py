@@ -40,7 +40,7 @@ DEFAULT_KEY_FILE = Path(__file__).resolve().parents[1] / ".ed25519_key.b64"
 def _private_key_from_b64(encoded: str, source: str) -> Ed25519PrivateKey:
     raw = base64.b64decode(encoded.strip(), validate=True)
     if len(raw) != 32:
-        raise ValueError(f"{source} deve contenere 32 byte raw in base64")
+        raise ValueError(f"{source} must contain 32 raw bytes in base64")
     return Ed25519PrivateKey.from_private_bytes(raw)
 
 
@@ -65,7 +65,7 @@ def _load_or_create_key_file(path: Path) -> str:
             handle.write(base64.b64encode(raw).decode("ascii"))
         try:
             os.link(tmp, path)
-            logger.warning("%s non impostata: nuova chiave Ed25519 salvata in %s", PRIVATE_KEY_ENV, path)
+            logger.warning("%s not set: new Ed25519 key saved to %s", PRIVATE_KEY_ENV, path)
         except FileExistsError:
             pass  # un altro processo ha pubblicato la sua chiave per primo: si usa quella
         finally:
