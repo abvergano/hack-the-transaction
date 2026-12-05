@@ -1,152 +1,259 @@
-// Client verso il backend FastAPI con fallback automatico al backend simulato.
-// Regola di progetto "Resilienza Demo": se il backend è spento, lento (>4s) o
-// risponde fuori contratto, la demo prosegue con dati simulati validi.
+// Client della demo IntentLock, allineato a /shared/contracts.json.
+//
+// Nessun fallback silenzioso (SPEC §2): un errore HTTP 4xx/5xx, un timeout o una
+// risposta fuori contratto arrivano in pagina così come sono. La simulazione
+// offline è una sessione separata, aperta solo su scelta esplicita e sempre
+// etichettata come tale.
 import {
-  matchesContract,
+  contractViolations,
   type ContractName,
-  type FirewallEvaluateRequest,
+  type DemoSession,
+  type EvaluateAndPayRequest,
   type FirewallVerdict,
-  type MandateCreateRequest,
+  type MandateConfirmRequest,
   type MandateObject,
+  type MandatePreviewRequest,
   type ProposedTransaction,
   type ShopSimulateRequest,
 } from "./contracts";
-import * as mock from "./mock-backend";
+import * as offline from "./mock-backend";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000")
   .trim()
   .replace(/\/+$/, "");
 
-/** Vuoto = nessun backend: la dashboard parte direttamente in modalità simulata. */
+/** Vuoto = nessun backend: l'unica sessione possibile è la simulazione offline. */
 export const BACKEND_CONFIGURED = API_BASE_URL.length > 0;
 
-/** Equivalente frontend di DEMO_FALLBACK: attivo salvo NEXT_PUBLIC_DEMO_FALLBACK=false. */
-export const FALLBACK_ENABLED = process.env.NEXT_PUBLIC_DEMO_FALLBACK !== "false";
+/**
+ * Equivalente frontend di DEMO_FALLBACK: se "false" la simulazione offline non
+ * è disponibile. Anche quando lo è, non scatta mai da sola.
+ */
+export const OFFLINE_ALLOWED = process.env.NEXT_PUBLIC_DEMO_FALLBACK !== "false";
 
-const REQUEST_TIMEOUT_MS = 4000;
-const HEALTH_TIMEOUT_MS = 2000;
+export type Mode = "live" | "offline";
 
-export type DataSource = "backend" | "mock";
-
-export interface StepResult<T> {
-  data: T;
-  source: DataSource;
-  /** Spiega perché si è passati ai dati simulati. */
-  notice?: string;
-  /** Presente se il mandato del backend è stato rifirmato in locale per proseguire. */
-  mandate?: MandateObject;
+export interface Session {
+  mode: Mode;
+  demoSessionId: string;
+  /** Inviato come X-Session-Token alle rotte operative del backend. */
+  token: string;
 }
 
-class BackendError extends Error {}
+const HEALTH_TIMEOUT_MS = 2500;
+const REQUEST_TIMEOUT_MS = 10_000;
+/** Il pagamento passa da OBP: attesa più lunga prima di dichiararlo "da verificare". */
+const PAYMENT_TIMEOUT_MS = 25_000;
 
-function describeFailure(error: unknown): string {
-  if (error instanceof DOMException && error.name === "TimeoutError") {
-    return `nessuna risposta entro ${REQUEST_TIMEOUT_MS / 1000} secondi`;
+export type ApiErrorKind = "http" | "timeout" | "network" | "contract" | "simulated";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ApiErrorKind,
+    readonly endpoint: string,
+    readonly status: number | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
-  if (error instanceof BackendError) return error.message;
-  return "non raggiungibile";
 }
 
-async function postJson<T>(path: string, body: unknown, contract: ContractName): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new BackendError(`HTTP ${response.status} su ${path}`);
-  const json: unknown = await response.json();
-  if (!matchesContract(contract, json)) {
-    throw new BackendError(`la risposta di ${path} non rispetta il contratto ${contract}`);
+function formatIssue(issue: unknown): string {
+  if (typeof issue !== "object" || issue === null) return String(issue);
+  const { loc, msg } = issue as { loc?: unknown; msg?: unknown };
+  const where = Array.isArray(loc) ? loc.filter((part) => part !== "body").join(".") : "";
+  const text = typeof msg === "string" ? msg : JSON.stringify(issue);
+  return where ? `${where}: ${text}` : text;
+}
+
+/** Estrae il messaggio d'errore di FastAPI ({"detail": ...}) o il testo grezzo. */
+async function readErrorDetail(response: Response): Promise<string> {
+  const text = await response.text().catch(() => "");
+  if (!text.trim()) return response.statusText || "nessun dettaglio nella risposta";
+  try {
+    const body = JSON.parse(text) as Record<string, unknown>;
+    const detail = body.detail ?? body.message ?? body.error;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map(formatIssue).join("; ");
+  } catch {
+    // risposta non JSON: si mostra il testo
+  }
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}
+
+async function request<T>(
+  method: "GET" | "POST",
+  path: string,
+  options: {
+    body?: unknown;
+    token?: string;
+    timeoutMs?: number;
+    contract?: ContractName;
+    validate?: (value: unknown) => string[];
+  } = {},
+): Promise<T> {
+  const endpoint = `${method} ${path}`;
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.token) headers["X-Session-Token"] = options.token;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ApiError(`nessuna risposta entro ${timeoutMs / 1000} secondi`, "timeout", endpoint);
+    }
+    throw new ApiError(`backend non raggiungibile su ${API_BASE_URL}`, "network", endpoint);
+  }
+
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw new ApiError(`HTTP ${response.status}: ${detail}`, "http", endpoint, response.status);
+  }
+
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    throw new ApiError("la risposta non è JSON valido", "contract", endpoint, response.status);
+  }
+  // Chiavi E tipi: un null o un number al posto di una stringa non deve arrivare ai componenti.
+  const violations = [
+    ...(options.contract ? contractViolations(options.contract, json) : []),
+    ...(options.validate ? options.validate(json) : []),
+  ];
+  if (violations.length > 0) {
+    const label = options.contract ?? "atteso";
+    throw new ApiError(
+      `risposta fuori contratto ${label}: ${violations.join("; ")}`,
+      "contract",
+      endpoint,
+      response.status,
+    );
   }
   return json as T;
 }
 
-export async function probeBackend(): Promise<boolean> {
-  if (!BACKEND_CONFIGURED) return false;
+/**
+ * GET /health. null = backend in salute; altrimenti l'errore reale
+ * (HTTP 4xx/5xx con il suo dettaglio, timeout o rete), da mostrare in pagina.
+ */
+export async function checkHealth(): Promise<ApiError | null> {
+  if (!BACKEND_CONFIGURED) {
+    return new ApiError("NEXT_PUBLIC_API_BASE_URL è vuoto", "network", "GET /health");
+  }
+  const endpoint = "GET /health";
   try {
     const response = await fetch(`${API_BASE_URL}/health`, {
       cache: "no-store",
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
-    return response.ok;
-  } catch {
-    return false;
+    if (response.ok) return null;
+    const detail = await readErrorDetail(response);
+    return new ApiError(`HTTP ${response.status}: ${detail}`, "http", endpoint, response.status);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      return new ApiError(`nessuna risposta entro ${HEALTH_TIMEOUT_MS / 1000} secondi`, "timeout", endpoint);
+    }
+    return new ApiError(`backend non raggiungibile su ${API_BASE_URL}`, "network", endpoint);
   }
 }
+
+// --- Simulazione offline -----------------------------------------------------
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function withFallback<T>(
-  useBackend: boolean,
-  live: () => Promise<T>,
-  simulated: () => T,
-  simulatedLatencyMs: number,
-): Promise<StepResult<T>> {
-  if (useBackend) {
-    try {
-      return { data: await live(), source: "backend" };
-    } catch (error) {
-      const failure = describeFailure(error);
-      if (!FALLBACK_ENABLED) {
-        throw new Error(`Backend ${failure}. Il fallback è disattivato (NEXT_PUBLIC_DEMO_FALLBACK=false).`);
-      }
-      return {
-        data: simulated(),
-        source: "mock",
-        notice: `Backend ${failure}: la demo prosegue con dati simulati.`,
-      };
+/** Piccola attesa anche offline, così in demo ogni passo resta leggibile. */
+async function simulated<T>(endpoint: string, latencyMs: number, run: () => T): Promise<T> {
+  await wait(latencyMs);
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof offline.SimulatedError) {
+      throw new ApiError(error.message, "simulated", endpoint, error.status);
     }
+    throw error;
   }
-  // Piccola attesa anche in simulazione, così in demo ogni passo resta leggibile.
-  await wait(simulatedLatencyMs);
-  return { data: simulated(), source: "mock" };
 }
 
-export function createMandate(
-  request: MandateCreateRequest,
-  useBackend: boolean,
-): Promise<StepResult<MandateObject>> {
-  return withFallback(
-    useBackend,
-    () => postJson<MandateObject>("/api/mandate/create", request, "MandateObject"),
-    () => mock.createMandate(request),
-    450,
-  );
+// --- Rotte -------------------------------------------------------------------
+
+function demoSessionIssues(value: unknown): string[] {
+  const body = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  return ["demo_session_id", "session_token"].filter((key) => typeof body[key] !== "string" || !body[key]);
 }
 
-export async function simulateShop(
-  request: ShopSimulateRequest,
-  mandate: MandateObject,
-  flow: DataSource,
-): Promise<StepResult<ProposedTransaction>> {
-  const result = await withFallback(
-    flow === "backend",
-    () => postJson<ProposedTransaction>("/api/agent/shop", request, "ProposedTransaction"),
-    () => mock.simulateShop(request, mandate),
-    900,
-  );
-  // Il backend è caduto a metà flusso: il Verificatore locale deve poter
-  // verificare la firma, quindi il mandato viene rifirmato con la chiave demo.
-  if (flow === "backend" && result.source === "mock") {
-    return { ...result, mandate: mock.adoptMandate(mandate) };
+/** POST /api/demo/new-session: nuova sessione pulita, lo storico resta nella hash-chain. */
+export async function openSession(mode: Mode, previous: Session | null): Promise<Session> {
+  const endpoint = "POST /api/demo/new-session";
+  const created =
+    mode === "offline"
+      ? await simulated(endpoint, 250, offline.newSession)
+      : await request<DemoSession>("POST", "/api/demo/new-session", {
+          body: {},
+          token: previous?.mode === "live" ? previous.token : undefined,
+          validate: demoSessionIssues,
+        });
+  return { mode, demoSessionId: created.demo_session_id, token: created.session_token };
+}
+
+/** POST /api/mandate/preview: anteprima dei vincoli, ancora senza firma. */
+export function previewMandate(session: Session, body: MandatePreviewRequest): Promise<MandateObject> {
+  if (session.mode === "offline") {
+    return simulated("POST /api/mandate/preview", 400, () => offline.previewMandate(body));
   }
-  return result;
+  return request("POST", "/api/mandate/preview", { body, token: session.token, contract: "MandateObject" });
 }
 
-export async function evaluateAndPay(
-  request: FirewallEvaluateRequest,
-  flow: DataSource,
-): Promise<StepResult<FirewallVerdict>> {
-  let adopted: MandateObject | undefined;
-  const result = await withFallback(
-    flow === "backend",
-    () => postJson<FirewallVerdict>("/api/firewall/evaluate-and-pay", request, "FirewallVerdict"),
-    () => {
-      adopted = flow === "backend" ? mock.adoptMandate(request.mandate) : undefined;
-      return mock.evaluateAndPay({ ...request, mandate: adopted ?? request.mandate });
-    },
-    1100,
-  );
-  return adopted ? { ...result, mandate: adopted } : result;
+/** POST /api/mandate/confirm: l'utente conferma quella versione, il servizio la firma con Ed25519. */
+export function confirmMandate(session: Session, body: MandateConfirmRequest): Promise<MandateObject> {
+  if (session.mode === "offline") {
+    return simulated("POST /api/mandate/confirm", 500, () => offline.confirmMandate(body));
+  }
+  return request("POST", "/api/mandate/confirm", { body, token: session.token, contract: "MandateObject" });
+}
+
+/** POST /api/agent/shop: l'agente sceglie un'offerta dal catalogo del server. */
+export function proposePurchase(session: Session, body: ShopSimulateRequest): Promise<ProposedTransaction> {
+  if (session.mode === "offline") {
+    return simulated("POST /api/agent/shop", 900, () => offline.simulateShop(body));
+  }
+  return request("POST", "/api/agent/shop", { body, token: session.token, contract: "ProposedTransaction" });
+}
+
+/** POST /api/firewall/evaluate-and-pay: verifica isolata e, se approvato, invio a OBP. */
+export function evaluateAndPay(session: Session, body: EvaluateAndPayRequest): Promise<FirewallVerdict> {
+  if (session.mode === "offline") {
+    return simulated("POST /api/firewall/evaluate-and-pay", 1100, () => offline.evaluateAndPay(body));
+  }
+  return request("POST", "/api/firewall/evaluate-and-pay", {
+    body,
+    token: session.token,
+    timeoutMs: PAYMENT_TIMEOUT_MS,
+    contract: "FirewallVerdict",
+  });
+}
+
+/** Messaggio per la pagina: quale chiamata è fallita e perché, senza nasconderlo. */
+export function describeError(error: unknown): { title: string; detail: string; endpoint?: string } {
+  if (error instanceof ApiError) {
+    const titles: Record<ApiErrorKind, string> = {
+      http: "Il backend ha risposto con un errore",
+      timeout: "Il backend non ha risposto in tempo",
+      network: "Backend non raggiungibile",
+      contract: "Risposta del backend fuori contratto",
+      simulated: "La simulazione ha rifiutato la richiesta",
+    };
+    return { title: titles[error.kind], detail: error.message, endpoint: error.endpoint };
+  }
+  return { title: "Errore inatteso", detail: error instanceof Error ? error.message : String(error) };
 }

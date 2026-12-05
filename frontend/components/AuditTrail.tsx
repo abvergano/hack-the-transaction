@@ -1,4 +1,4 @@
-import type { DataSource } from "@/lib/api";
+import type { Mode } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { Hash } from "./ui";
 
@@ -11,9 +11,11 @@ export interface AuditEvent {
   actorId?: string;
   action: string;
   detail: string;
-  source: DataSource;
-  outcome?: "pass" | "block";
+  mode: Mode | null;
+  outcome?: "pass" | "block" | "error";
   chain?: { prev: string; entry: string };
+  /** Presente sulla voce che apre una sessione demo: diventa una riga separatrice. */
+  sessionStart?: { number: number; demoSessionId: string };
 }
 
 const ACTORS: Record<Actor, { label: string; swatch: string; text: string }> = {
@@ -24,7 +26,25 @@ const ACTORS: Record<Actor, { label: string; swatch: string; text: string }> = {
   system: { label: "Sistema", swatch: "bg-tint", text: "text-ink-soft" },
 };
 
-const OUTCOME_TEXT = { pass: "text-pass", block: "text-block" } as const;
+const OUTCOME_TEXT = { pass: "text-pass", block: "text-block", error: "text-block" } as const;
+
+function SessionRow({ event }: { event: AuditEvent & { sessionStart: NonNullable<AuditEvent["sessionStart"]> } }) {
+  return (
+    <tr className="bg-paper/80">
+      <td className="py-2 pr-4 whitespace-nowrap tabular-nums text-ink-soft">
+        <time dateTime={event.at}>{formatTime(event.at)}</time>
+      </td>
+      <td colSpan={4} className="py-2 pr-4 text-sm">
+        <span className="font-semibold">
+          Sessione demo {event.sessionStart.number}
+          {event.mode === "offline" ? ", simulazione offline" : ", backend reale"}
+        </span>{" "}
+        <Hash value={event.sessionStart.demoSessionId} head={10} tail={4} className="text-ink-soft" />
+        <span className="text-ink-soft"> {event.detail}</span>
+      </td>
+    </tr>
+  );
+}
 
 export function AuditTrail({ events }: { events: AuditEvent[] }) {
   return (
@@ -34,14 +54,15 @@ export function AuditTrail({ events }: { events: AuditEvent[] }) {
           Registro di audit
         </h2>
         <p className="max-w-[70ch] text-sm text-ink-soft">
-          Ogni evento registra chi ha agito, quando e perché. Le decisioni del verificatore sono
-          concatenate con hash SHA-256: alterarne una invalida tutte le successive.
+          Ogni evento registra chi ha agito, quando e perché, sessione dopo sessione. Le decisioni del
+          verificatore sono concatenate con hash SHA-256: alterarne una invalida tutte le successive.
         </p>
       </div>
 
       {events.length === 0 ? (
         <p className="mt-4 text-[0.9375rem] text-ink-soft">
-          Il registro si riempie mentre firmi il mandato, l&apos;agente propone e il verificatore decide.
+          Il registro si riempie mentre apri la sessione, firmi il mandato, l&apos;agente propone e il
+          verificatore decide.
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto">
@@ -57,6 +78,9 @@ export function AuditTrail({ events }: { events: AuditEvent[] }) {
             </thead>
             <tbody className="divide-y divide-rule">
               {events.map((event) => {
+                if (event.sessionStart) {
+                  return <SessionRow key={event.id} event={{ ...event, sessionStart: event.sessionStart }} />;
+                }
                 const actor = ACTORS[event.actor];
                 return (
                   <tr key={event.id} className="align-top">
