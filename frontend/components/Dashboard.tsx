@@ -32,7 +32,7 @@ import { AgentPanel } from "./AgentPanel";
 import { AuditTrail, type AuditEvent } from "./AuditTrail";
 import { Header, type BackendStatus, type BalanceView } from "./Header";
 import { MandatePanel, type MandateDraft, type SignatureState } from "./MandatePanel";
-import { ErrorPanel, ExecutionBanner, SecondaryButton, type ShownError } from "./ui";
+import { ErrorPanel, ExecutionBanner, Hash, SecondaryButton, type ShownError } from "./ui";
 import { VerifierPanel } from "./VerifierPanel";
 
 type Panel = "mandate" | "agent" | "verify";
@@ -470,6 +470,23 @@ export function Dashboard() {
   const execution = verdict?.execution_mode ?? session?.executionMode ?? null;
   const currentScenario = findScenario(proposal?.scenarioId ?? scenarioId);
 
+  // Barra di stato: quale transazione, in che stato, cosa fare adesso. Deriva solo dallo stato reale del flusso.
+  const terms = (mandate ?? preview)?.constraints;
+  const flow: { step: 0 | 1 | 2 | 3; state: string; next: string | null } = verdict
+    ? {
+        step: 0,
+        state: `${verdict.firewall_decision === "APPROVED" ? "Approved" : "Blocked"}, ${PAYMENT_LOG[verdict.payment_status] ?? verdict.payment_status}`,
+        next: null,
+      }
+    : proposal
+      ? { step: 3, state: busy === "verify" ? "Verifying…" : "Proposal awaiting verification", next: "Verify and pay" }
+      : mandate
+        ? { step: 2, state: busy === "shop" ? "The agent is searching the catalog…" : "Mandate signed", next: "Let the agent propose" }
+        : preview
+          ? { step: 1, state: busy === "confirm" ? "Signing…" : "Preview, not signed", next: "Confirm and sign" }
+          : { step: 1, state: busy === "preview" ? "Preparing preview…" : "Draft", next: "Prepare preview" };
+  const flowError = flow.step ? errors[(["mandate", "agent", "verify"] as const)[flow.step - 1]] : undefined;
+
   return (
     <div className="flex min-h-dvh flex-col" data-pitch={pitch || undefined}>
       <Header
@@ -523,9 +540,45 @@ export function Dashboard() {
 
       {session && <ExecutionBanner mode={session.mode} execution={execution} />}
 
-      <main className="grid border-y border-rule lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.125rem_minmax(0,1.15fr)]">
+      {session && (
+        <div className="sticky top-0 z-10 flex flex-wrap items-baseline gap-x-6 gap-y-1 border-y border-rule bg-paper px-6 py-2.5 text-[0.9375rem] xl:px-8">
+          <p className="min-w-0 font-semibold">
+            {terms ? `${terms.origin} → ${terms.destination}` : `${draft.origin} → ${draft.destination}`}
+            <span className="ml-3 font-normal text-ink-soft tabular-nums">
+              {proposal
+                ? `${formatAmount(proposal.data.amount)} ${proposal.data.currency}`
+                : terms
+                  ? `up to ${formatAmount(terms.max_amount)} ${terms.currency}`
+                  : ""}
+            </span>
+            {mandate && <Hash value={mandate.mandate_id} head={12} tail={4} className="ml-3 font-normal text-ink-soft max-sm:hidden" />}
+          </p>
+          <p role="status" className={flowError ? "font-medium text-block" : "text-ink-soft"}>
+            {flowError ? flowError.title : flow.state}
+          </p>
+          {flow.next ? (
+            <a href={`#step-${flow.step}`} className="ml-auto rounded-[2px] font-medium text-owner underline underline-offset-4 hover:text-ink">
+              Next: {flow.next}
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={handleNewSession}
+              disabled={busy !== null}
+              className="ml-auto rounded-[2px] font-medium text-owner underline underline-offset-4 hover:text-ink disabled:opacity-40"
+            >
+              Next: New Demo Session
+            </button>
+          )}
+        </div>
+      )}
+
+      <main
+        data-step={flow.step}
+        className={`flow grid border-b border-rule lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)] ${session ? "" : "border-t"}`}
+      >
         <MandatePanel
-          className="border-b border-rule lg:border-r lg:border-b-0"
+          className="border-b border-b-rule lg:border-r lg:border-r-rule lg:border-b-0"
           ready={session !== null}
           draft={draft}
           onDraftChange={(field, value) => setDraft((previous) => ({ ...previous, [field]: value }))}
@@ -553,15 +606,8 @@ export function Dashboard() {
           proposal={proposal?.data ?? null}
           mandate={mandate}
           mode={mode}
+          className="border-b border-b-rule lg:border-r lg:border-r-rule lg:border-b-0"
         />
-        <div
-          className="air-gap flex justify-center border-y border-rule py-1 lg:border-x lg:border-y-0 lg:py-0"
-          title="The verifier does not see the web page read by the agent: hidden text cannot influence it."
-        >
-          <p className="bg-surface px-2 text-center text-xs leading-none font-semibold tracking-[0.04em] text-ink lg:sticky lg:top-6 lg:mt-7 lg:h-max lg:px-[5px] lg:py-2 lg:whitespace-nowrap lg:[writing-mode:vertical-rl]">
-            Zero-trust isolation · signed mandate and proposal only
-          </p>
-        </div>
         <VerifierPanel
           className="bg-vault"
           proposal={proposal?.data ?? null}

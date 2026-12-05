@@ -54,8 +54,8 @@ function BackendLine({ status, onRetry }: { status: BackendStatus; onRetry: () =
 // Distinguibili anche in scala di grigi; mai "Sandbox OBP reale" se execution_mode non è LIVE_OBP.
 const EXECUTION_STATE: Record<ExecutionKind, { label: string; className: string }> = {
   live: { label: "Live OBP sandbox", className: "bg-ink text-white" },
-  fallback: { label: "Real backend (demo)", className: "bg-agent-wash text-ink outline-2 -outline-offset-2 outline-agent" },
-  offline: { label: "Simulated in browser", className: "bg-agent text-white" },
+  fallback: { label: "Real backend (demo)", className: "bg-agent-wash text-ink outline-1 -outline-offset-1 outline-ink/40" },
+  offline: { label: "Simulated in browser", className: "bg-agent-wash text-ink outline-1 -outline-offset-1 outline-ink/40" },
 };
 
 function ModeSwitch({
@@ -137,11 +137,11 @@ export function Header({
   // Lo stato vale solo per la sessione aperta: mentre se ne apre un'altra lo switch resta neutro.
   const kind = session && session.mode === mode ? executionKind(session.mode, execution) : null;
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 px-6 pt-7 pb-6 xl:px-8">
+    <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 px-6 pt-6 pb-5 xl:px-8">
       <div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <h1 className="flex items-center gap-3 font-wide text-[2.5rem] leading-none font-extrabold tracking-[-0.015em]">
-            <Seal hash={BRAND_SEAL} microtext={false} bold className="-my-2 size-14 shrink-0" />
+          <h1 className="flex items-center gap-2.5 font-wide text-[1.75rem] leading-none font-extrabold tracking-[-0.01em]">
+            <Seal hash={BRAND_SEAL} microtext={false} bold className="-my-2 size-11 shrink-0" />
             IntentLock
           </h1>
           <ModeSwitch value={mode} kind={kind} onChange={onModeChange} disabled={busy} />
@@ -160,7 +160,7 @@ export function Header({
       <div className="flex min-w-0 flex-1 basis-96 flex-col items-start gap-3 text-sm lg:items-end">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 lg:justify-end">
           <p>
-            Signed-in user <strong className="font-semibold text-owner">{userId}</strong>
+            Signed-in user <strong className="font-semibold">{userId}</strong>
           </p>
           <p aria-live="polite">
             <BackendLine status={backend} onRetry={onRetry} />

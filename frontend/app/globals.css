@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
-/* Palette "carta di sicurezza": fondo freddo, inchiostro calcografico,
-   un colore per ogni attore (utente, agente) e per ogni esito. */
+/* Fondo freddo e inchiostro blu notte. Un solo accento (owner) per l'azione principale;
+   pass/block/agent sono colori di stato (esito, blocco, cautela), mai decorazione. */
 @theme {
-  --color-paper: #ecf0ee;
-  --color-surface: #f8faf9;
+  --color-paper: #f3f5f4;
+  --color-surface: #fafbfa;
   --color-vault: #ffffff;
   --color-ink: #13203a;
   --color-ink-soft: #4a5670;
-  --color-rule: #c3cdcf;
+  --color-rule: #d3dadb;
   --color-tint: #b9c8cd;
 
   --color-owner: #22468c;
@@ -20,8 +20,6 @@
   --color-block: #b8231a;
   --color-block-wash: #f9e0dc;
   --color-block-soft: #de8a82;
-  /* Solo per il nastro di cautela degli esiti non confermati: mai per il testo. */
-  --color-caution: #f2b705;
 
   /* Inchiostro calcografico del sigillo Ed25519: né verde né rosso, non anticipa il verdetto. */
   --color-seal: #4b3a8f;
@@ -70,38 +68,32 @@
   }
 }
 
-/* Cornice guilloche del mandato, come l'interno di una busta di sicurezza. */
-.security-tint {
-  background-color: var(--color-surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='14' viewBox='0 0 48 14'%3E%3Cg fill='none' stroke='%239fb2b9' stroke-width='0.9'%3E%3Cpath d='M0 7C8 0 16 0 24 7s16 7 24 0'/%3E%3Cpath d='M0 7c8 7 16 7 24 0S40 0 48 7'/%3E%3C/g%3E%3C/svg%3E");
-}
-
-/* Separazione fisica tra agente (vede il web) e verificatore (non lo vede). */
-.air-gap {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--color-tint) 0 2px,
-    transparent 2px 9px
-  );
-}
-
 /* Modalità presentazione (?pitch): tutta la pagina è in rem, quindi scala in proporzione
    alla larghezza. A 1280px resta 16px (stesso layout verificato), a 1920px arriva a 24px. */
 html:has([data-pitch]) {
   font-size: clamp(16px, 1.25vw, 24px);
 }
 
-/* Nastro di cautela: esito della banca non confermato. Né verde né rosso,
-   riconoscibile anche su un proiettore che slava i colori. */
-.caution-tape {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--color-caution) 0 11px,
-    var(--color-ink) 11px 22px
-  );
+/* Passo corrente del flusso: un filo d'accento sopra la colonna in cui si agisce ora. */
+.flow[data-step="1"] > [data-n="1"],
+.flow[data-step="2"] > [data-n="2"],
+.flow[data-step="3"] > [data-n="3"] {
+  border-top-color: var(--color-owner);
 }
 
-/* Timbro del verdetto: inchiostro premuto a mano, con la grana della gomma. */
+/* Lo spazio del timbro è riservato da subito: il verdetto non sposta il layout. */
+.stamp-slot[data-pending] {
+  animation: stamp-wait 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes stamp-wait {
+  to {
+    border-color: var(--color-ink);
+  }
+}
+
+/* Timbro del verdetto: inchiostro premuto a mano, con la grana della gomma, una volta sola.
+   data-settled = esito già registrato (replay idempotente): compare già impresso. */
 .stamp {
   transform: rotate(-3deg);
   animation: stamp-press 340ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
@@ -132,6 +124,10 @@ html:has([data-pitch]) {
   }
 }
 
+.stamp[data-settled] {
+  animation: none;
+}
+
 @keyframes stamp-press {
   from {
     opacity: 0;
@@ -153,5 +149,13 @@ html:has([data-pitch]) {
     animation: none;
     stroke-dasharray: none;
     stroke-dashoffset: 0;
+  }
+
+  .stamp-slot[data-pending] {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
   }
 }

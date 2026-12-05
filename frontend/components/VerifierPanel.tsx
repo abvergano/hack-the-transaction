@@ -26,12 +26,11 @@ function outcomeOf(verdict: FirewallVerdict): Outcome {
   return verdict.payment_status === "COMPLETED" ? "completed" : "unconfirmed";
 }
 
-// Pillole piene, testo bianco o inchiostro: contrasto ≥ 5.5:1 anche su un proiettore slavato.
-const PAYMENT: Record<PaymentStatus, { label: string; pill: string }> = {
-  COMPLETED: { label: "Completed", pill: "bg-pass text-white" },
-  PENDING_VERIFICATION: { label: "Outcome to verify before retrying", pill: "bg-agent text-white" },
-  REJECTED_BY_BANK: { label: "Rejected by the bank", pill: "bg-block text-white" },
-  NOT_SENT: { label: "Not sent", pill: "border-2 border-ink/60 text-ink" },
+const PAYMENT: Record<PaymentStatus, { label: string; text: string }> = {
+  COMPLETED: { label: "Completed", text: "text-pass" },
+  PENDING_VERIFICATION: { label: "Outcome to verify before retrying", text: "text-agent" },
+  REJECTED_BY_BANK: { label: "Rejected by the bank", text: "text-block" },
+  NOT_SENT: { label: "Not sent", text: "text-ink" },
 };
 
 function paymentNote(verdict: FirewallVerdict, live: boolean): string {
@@ -57,7 +56,7 @@ function AlertIcon({ kind }: { kind: "pending" | "rejected" | "not-sent" }) {
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="size-7 shrink-0 fill-none stroke-current"
+      className="size-5 shrink-0 fill-none stroke-current"
       strokeWidth="2.4"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -83,7 +82,8 @@ function AlertIcon({ kind }: { kind: "pending" | "rejected" | "not-sent" }) {
   );
 }
 
-const ALERT_TITLE = "font-wide flex items-center gap-3 text-[1.5rem] leading-tight font-black tracking-[0.02em] uppercase";
+const ALERT = "flex flex-col gap-2 border-l-[3px] px-4 py-3.5 text-ink";
+const ALERT_TITLE = "flex items-center gap-2.5 text-lg leading-tight font-semibold";
 
 /**
  * Firewall approvato ma pagamento non completato: è la prima cosa che si legge nel riquadro,
@@ -94,9 +94,7 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
   switch (verdict.payment_status) {
     case "PENDING_VERIFICATION":
       return (
-        <section aria-labelledby="payment-alert-title" className="overflow-hidden rounded-[4px] border-2 border-ink bg-agent-wash text-ink">
-          <div aria-hidden="true" className="caution-tape h-3" />
-          <div className="flex flex-col gap-2 px-5 py-4">
+        <section aria-labelledby="payment-alert-title" className={`${ALERT} border-agent bg-agent-wash`}>
             <h3 id="payment-alert-title" className={ALERT_TITLE}>
               <AlertIcon kind="pending" />
               Outcome to verify
@@ -114,12 +112,11 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
             ) : (
               <p className="text-[0.9375rem] leading-snug">The simulated bank did not confirm the outcome in time.</p>
             )}
-          </div>
         </section>
       );
     case "REJECTED_BY_BANK":
       return (
-        <section aria-labelledby="payment-alert-title" className="flex flex-col gap-2 rounded-[4px] bg-block px-5 py-4 text-white">
+        <section aria-labelledby="payment-alert-title" className={`${ALERT} border-block bg-block-wash/60`}>
           <h3 id="payment-alert-title" className={ALERT_TITLE}>
             <AlertIcon kind="rejected" />
             Rejected by the bank
@@ -133,7 +130,7 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
       );
     case "NOT_SENT":
       return (
-        <section aria-labelledby="payment-alert-title" className="flex flex-col gap-2 rounded-[4px] border-2 border-ink bg-paper px-5 py-4 text-ink">
+        <section aria-labelledby="payment-alert-title" className={`${ALERT} border-ink bg-paper`}>
           <h3 id="payment-alert-title" className={ALERT_TITLE}>
             <AlertIcon kind="not-sent" />
             Not sent to the bank
@@ -448,6 +445,84 @@ const STAMP: Record<Outcome, string> = {
   blocked: "border-block text-block",
 };
 
+/**
+ * Il timbro del verdetto. Lo spazio esiste da quando c'è una proposta; il timbro compare solo
+ * con un verdetto reale del verificatore, mai in anticipo. settled = esito già registrato.
+ */
+function StampSlot({ outcome, busy, settled }: { outcome: Outcome | null; busy: boolean; settled: boolean }) {
+  return (
+    <div
+      data-pending={(busy && !outcome) || undefined}
+      className={`stamp-slot grid h-20 w-[16.5rem] max-w-full sm:h-24 sm:w-[22.5rem] lg:h-20 lg:w-[16.5rem] xl:h-24 xl:w-[22.5rem] shrink-0 place-items-center rounded-[4px] border border-dashed ${outcome ? "border-transparent" : "border-ink/30"}`}
+    >
+      {outcome ? (
+        <p
+          data-settled={settled || undefined}
+          className={`stamp font-wide rounded-[4px] border-[5px] border-double px-4 py-2.5 text-[1.75rem] leading-none sm:text-[2.5rem] lg:text-[1.75rem] xl:text-[2.5rem] font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
+        >
+          {outcome === "blocked" ? "Blocked" : "Approved"}
+        </p>
+      ) : (
+        <p className="text-sm text-ink-soft">{busy ? "Verifying…" : "No verdict yet"}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Riepilogo del pagamento: importo, beneficiario, sigillo e i tre stati tenuti distinti
+ * (firma del mandato, decisione del firewall, esito della banca).
+ */
+function Summary({
+  proposal,
+  verdict,
+  busy,
+}: {
+  proposal: ProposedTransaction;
+  verdict: FirewallVerdict | null;
+  busy: boolean;
+}) {
+  const outcome = verdict ? outcomeOf(verdict) : null;
+  const payment = verdict ? (PAYMENT[verdict.payment_status] ?? { label: verdict.payment_status, text: "text-ink" }) : null;
+  const firewall = outcome === null ? null : outcome === "blocked" ? "Blocked" : "Approved";
+  return (
+    <section aria-labelledby="summary-title" className="flex flex-col gap-4">
+      <h3 id="summary-title" className="sr-only">
+        Payment summary
+      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <p className="text-[2.5rem] leading-none font-semibold tabular-nums">
+            {formatAmount(proposal.amount)} <span className="text-lg font-medium text-ink-soft">{proposal.currency}</span>
+          </p>
+          <p className="mt-2 text-[0.9375rem] leading-snug">
+            to {proposal.merchant_name}
+            <span className="block text-ink-soft">
+              {proposal.origin} → {proposal.destination}
+            </span>
+          </p>
+        </div>
+        <StampSlot outcome={outcome} busy={busy} settled={verdict?.idempotent_replay ?? false} />
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 border-y border-rule py-3 text-[0.9375rem]">
+        <dt className="text-ink-soft">Mandate signature</dt>
+        <dd className={verdict ? (verdict.signature_verified ? "" : "font-semibold text-block") : "text-ink-soft"}>
+          {verdict ? (verdict.signature_verified ? "Valid" : "Invalid") : "Signed, checked at verification"}
+        </dd>
+        <dt className="text-ink-soft">Firewall</dt>
+        <dd className={outcome ? `font-semibold ${outcome === "blocked" ? "text-block" : outcome === "completed" ? "text-pass" : ""}` : "text-ink-soft"}>
+          {firewall ?? (busy ? "Verifying…" : "Not verified yet")}
+        </dd>
+        <dt className="text-ink-soft">Payment</dt>
+        <dd className={payment ? `font-semibold ${payment.text}` : "text-ink-soft"}>{payment?.label ?? "Nothing sent yet"}</dd>
+      </dl>
+      <p role="status" className="sr-only">
+        {firewall && payment ? `Firewall: ${firewall}. Payment: ${payment.label}.` : busy ? "Verifying the payment." : ""}
+      </p>
+    </section>
+  );
+}
+
 function Verdict({
   verdict,
   proposal,
@@ -469,13 +544,7 @@ function Verdict({
 }) {
   const outcome = outcomeOf(verdict);
   const live = executionKind(mode, verdict.execution_mode) === "live";
-  const payment = PAYMENT[verdict.payment_status] ?? { label: verdict.payment_status, pill: "border-2 border-ink/60 text-ink" };
   const note = paymentNote(verdict, live);
-  const pill = (
-    <span className={`inline-flex items-center rounded-[3px] px-3 py-1 text-lg leading-snug font-semibold ${payment.pill}`}>
-      {payment.label}
-    </span>
-  );
   const comparison = (
     <Comparison rows={comparisonRows(mandate, proposal, verdict, mode === "offline")} outcome={outcome} />
   );
@@ -491,27 +560,11 @@ function Verdict({
 
       {outcome === "unconfirmed" && <PaymentAlert verdict={verdict} live={live} />}
 
-      <section aria-labelledby="firewall-title" className="flex flex-col gap-3">
+      <section aria-labelledby="firewall-title" className="flex flex-col gap-2">
         <h3 id="firewall-title" className="text-sm font-semibold">
           Firewall decision
         </h3>
-        <div className="flex flex-col items-start gap-5">
-          {/* Pagamento completato: l'esito sale accanto al timbro, così resta sopra la piega anche in ?pitch. */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <p
-              className={`stamp font-wide mt-1 rounded-[4px] border-[5px] border-double px-4 py-2.5 text-[2.5rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
-            >
-              {outcome === "blocked" ? "Blocked" : "Approved"}
-            </p>
-            {outcome === "completed" && (
-              <p>
-                <span className="sr-only">Payment: </span>
-                {pill}
-              </p>
-            )}
-          </div>
-          <SealCheck mandate={mandate} verdict={verdict} tamperTest={tamperTest} />
-        </div>
+        <SealCheck mandate={mandate} verdict={verdict} tamperTest={tamperTest} />
         {outcome === "unconfirmed" && (
           <p className="max-w-[58ch] text-[0.9375rem] leading-snug font-semibold">
             The firewall let the mandate through, but the payment is not completed: what counts is the bank&apos;s
@@ -521,14 +574,13 @@ function Verdict({
         <p className="max-w-[58ch] text-[1.0625rem] leading-snug">{verdict.reason}</p>
       </section>
 
-      {/* Esito non confermato: il box della banca resta subito sotto il timbro, il confronto scende. */}
+      {/* Esito non confermato: i dati della banca restano subito sotto il motivo, il confronto scende. */}
       {outcome !== "unconfirmed" && comparison}
 
-      <section aria-labelledby="obp-title" className="flex flex-col gap-2 rounded-[4px] border border-rule px-4 py-3.5">
+      <section aria-labelledby="obp-title" className="flex flex-col gap-2 border-t border-rule pt-4">
         <h3 id="obp-title" className="text-sm font-semibold">
           {live ? "Payment on Open Bank Project" : "Payment (simulated, nothing sent to Open Bank Project)"}
         </h3>
-        {outcome !== "completed" && <p>{pill}</p>}
         {note && <p className="text-sm text-ink-soft">{note}</p>}
         <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-sm">
           <dt className="text-ink-soft">Transaction ID</dt>
@@ -596,7 +648,12 @@ export function VerifierPanel({
   className?: string;
 }) {
   return (
-    <Column step={3} title="Payment outcome" actor="Isolated verifier and Open Bank Project" tone="verifier" className={className}>
+    <Column
+      step={3}
+      title="Payment outcome"
+      actor="Isolated verifier and Open Bank Project. It sees only the signed mandate and the proposal, never the web page the agent read."
+      className={className}
+    >
       {!proposal && (
         <div className="flex items-center gap-5 rounded-[4px] border border-dashed border-rule px-4 py-5">
           <SealPlaceholder className="size-24 shrink-0">Seal check</SealPlaceholder>
@@ -606,6 +663,10 @@ export function VerifierPanel({
           </p>
         </div>
       )}
+
+      {proposal && <Summary proposal={proposal} verdict={verdict} busy={busy} />}
+
+      {error && <ErrorPanel error={error} />}
 
       {proposal && !verdict && (
         <>
@@ -617,28 +678,24 @@ export function VerifierPanel({
               mandate would become reusable. The Ed25519 signature must no longer verify.
             </p>
           )}
-          <ActionButton type="button" tone="verifier" onClick={onVerify} busy={busy} busyLabel="Verifying…" disabled={disabled}>
-            Verify and pay
+          <ActionButton type="button" onClick={onVerify} busy={busy} busyLabel="Verifying…" disabled={disabled}>
+            {error ? "Retry verification" : "Verify and pay"}
           </ActionButton>
         </>
       )}
 
-      {error && <ErrorPanel error={error} />}
-
-      <div aria-live="polite">
-        {verdict && proposal && mandate && mode && (
-          <Verdict
-            verdict={verdict}
-            proposal={proposal}
-            mandate={mandate}
-            mode={mode}
-            onResend={onVerify}
-            resending={busy}
-            disabled={disabled}
-            tamperTest={tamperTest}
-          />
-        )}
-      </div>
+      {verdict && proposal && mandate && mode && (
+        <Verdict
+          verdict={verdict}
+          proposal={proposal}
+          mandate={mandate}
+          mode={mode}
+          onResend={onVerify}
+          resending={busy}
+          disabled={disabled}
+          tamperTest={tamperTest}
+        />
+      )}
     </Column>
   );
 }
