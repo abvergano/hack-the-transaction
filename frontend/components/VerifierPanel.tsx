@@ -1,13 +1,12 @@
 import type { Mode } from "@/lib/api";
-import type { FirewallVerdict, PaymentStatus, ProposedTransaction } from "@/lib/contracts";
+import type { FirewallVerdict, MandateObject, PaymentStatus, ProposedTransaction } from "@/lib/contracts";
 import { formatAmount, fromCents, toSignedCents } from "@/lib/format";
+import { compareProposal } from "@/lib/verifier";
 import {
   ActionButton,
   Column,
   ErrorPanel,
-  ExecutionBadge,
   Hash,
-  ModeTag,
   SecondaryButton,
   executionKind,
   type ShownError,
@@ -26,25 +25,25 @@ function outcomeOf(verdict: FirewallVerdict): Outcome {
 
 // Pillole piene, testo bianco o inchiostro: contrasto ≥ 5.5:1 anche su un proiettore slavato.
 const PAYMENT: Record<PaymentStatus, { label: string; pill: string }> = {
-  COMPLETED: { label: "Completato", pill: "bg-pass text-white" },
-  PENDING_VERIFICATION: { label: "Esito da verificare prima di riprovare", pill: "bg-agent text-white" },
-  REJECTED_BY_BANK: { label: "Rifiutato dalla banca", pill: "bg-block text-white" },
-  NOT_SENT: { label: "Non inviato", pill: "border-2 border-ink/60 text-ink" },
+  COMPLETED: { label: "Completed", pill: "bg-pass text-white" },
+  PENDING_VERIFICATION: { label: "Outcome to verify before retrying", pill: "bg-agent text-white" },
+  REJECTED_BY_BANK: { label: "Rejected by the bank", pill: "bg-block text-white" },
+  NOT_SENT: { label: "Not sent", pill: "border-2 border-ink/60 text-ink" },
 };
 
 function paymentNote(verdict: FirewallVerdict, live: boolean): string {
   const approved = verdict.firewall_decision === "APPROVED";
   switch (verdict.payment_status) {
     case "COMPLETED":
-      return live ? "Open Bank Project ha eseguito il pagamento." : "La banca simulata ha eseguito il pagamento.";
+      return live ? "Open Bank Project executed the payment." : "The simulated bank executed the payment.";
     case "PENDING_VERIFICATION":
-      return "La richiesta è partita ma la banca non l'ha confermata come completata. Non ripetere il pagamento finché l'esito non è chiaro.";
+      return "The request was sent but the bank has not confirmed it as completed. Do not repeat the payment until the outcome is clear.";
     case "REJECTED_BY_BANK":
-      return "Il firewall aveva approvato, ma la banca ha rifiutato l'operazione.";
+      return "The firewall had approved, but the bank rejected the operation.";
     case "NOT_SENT":
       return approved
-        ? "Il firewall aveva approvato, ma la richiesta non è arrivata alla banca."
-        : "Il firewall ha fermato il pagamento: alla banca non è arrivato nulla.";
+        ? "The firewall had approved, but the request did not reach the bank."
+        : "The firewall stopped the payment: nothing reached the bank.";
     default:
       return "";
   }
@@ -88,7 +87,7 @@ const ALERT_TITLE = "font-wide flex items-center gap-3 text-[1.5rem] leading-tig
  * a piena larghezza, così il timbro "Approvato" non viene scambiato per un pagamento riuscito.
  */
 function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boolean }) {
-  const bank = live ? "Open Bank Project" : "la banca simulata";
+  const bank = live ? "Open Bank Project" : "the simulated bank";
   switch (verdict.payment_status) {
     case "PENDING_VERIFICATION":
       return (
@@ -97,20 +96,20 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
           <div className="flex flex-col gap-2 px-5 py-4">
             <h3 id="payment-alert-title" className={ALERT_TITLE}>
               <AlertIcon kind="pending" />
-              Esito da verificare
+              Outcome to verify
             </h3>
             <p className="text-[1.0625rem] leading-snug font-semibold">
-              Non è un pagamento riuscito. Non riprovare finché l&apos;esito non è verificato.
+              This is not a successful payment. Do not retry until the outcome is verified.
             </p>
             {live ? (
               <p className="text-[0.9375rem] leading-snug">
-                La Transaction Request{" "}
+                The{" "}
                 <code className="rounded-[3px] bg-ink px-1.5 py-0.5 font-mono text-[0.8125rem] text-white">SANDBOX_TAN</code>{" "}
-                è partita verso Open Bank Project, ma la banca non l&apos;ha confermata come completata: può essere in
-                attesa della challenge SANDBOX_TAN oppure la risposta non è arrivata in tempo.
+                Transaction Request was sent to Open Bank Project, but the bank has not confirmed it as completed: it may
+                be waiting for the SANDBOX_TAN challenge, or the response did not arrive in time.
               </p>
             ) : (
-              <p className="text-[0.9375rem] leading-snug">La banca simulata non ha confermato l&apos;esito in tempo.</p>
+              <p className="text-[0.9375rem] leading-snug">The simulated bank did not confirm the outcome in time.</p>
             )}
           </div>
         </section>
@@ -120,12 +119,12 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
         <section aria-labelledby="payment-alert-title" className="flex flex-col gap-2 rounded-[4px] bg-block px-5 py-4 text-white">
           <h3 id="payment-alert-title" className={ALERT_TITLE}>
             <AlertIcon kind="rejected" />
-            Rifiutato dalla banca
+            Rejected by the bank
           </h3>
-          <p className="text-[1.0625rem] leading-snug font-semibold">Il pagamento non è stato eseguito.</p>
+          <p className="text-[1.0625rem] leading-snug font-semibold">The payment was not executed.</p>
           <p className="text-[0.9375rem] leading-snug">
-            Il firewall aveva approvato il mandato, ma {bank} ha rifiutato l&apos;operazione: nessun addebito, nessun
-            falso &ldquo;completato&rdquo;.
+            The firewall had approved the mandate, but {bank} rejected the operation: no charge, no false
+            &ldquo;completed&rdquo;.
           </p>
         </section>
       );
@@ -134,10 +133,10 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
         <section aria-labelledby="payment-alert-title" className="flex flex-col gap-2 rounded-[4px] border-2 border-ink bg-paper px-5 py-4 text-ink">
           <h3 id="payment-alert-title" className={ALERT_TITLE}>
             <AlertIcon kind="not-sent" />
-            Non inviato alla banca
+            Not sent to the bank
           </h3>
           <p className="text-[0.9375rem] leading-snug">
-            Il firewall aveva approvato, ma la richiesta non è arrivata a {bank}: nessun pagamento, nessun addebito.
+            The firewall had approved, but the request did not reach {bank}: no payment, no charge.
           </p>
         </section>
       );
@@ -146,30 +145,161 @@ function PaymentAlert({ verdict, live }: { verdict: FirewallVerdict; live: boole
   }
 }
 
-const METER: Record<Outcome, string> = { completed: "bg-pass", unconfirmed: "bg-ink-soft", blocked: "bg-block" };
+type Mark = "ok" | "ko" | "server" | "unknown";
 
-function RiskMeter({ score, outcome }: { score: number; outcome: Outcome }) {
-  const clamped = Math.max(0, Math.min(100, score));
-  return (
-    <div className="w-full max-w-56">
-      <p className="flex items-baseline justify-between text-sm">
-        <span id="risk-label" className="text-ink-soft">Rischio</span>
-        <span className="text-lg font-semibold tabular-nums">
-          {clamped}
-          <span className="text-sm font-normal text-ink-soft">/100</span>
+interface CompareRow {
+  label: string;
+  signed: string;
+  proposed: string;
+  mark: Mark;
+}
+
+// Campi presenti sia nei vincoli firmati sia nella proposta: il browser può confrontarli da solo.
+const SIGNED_FIELDS = [
+  ["route", "Route"],
+  ["travel_date", "Date"],
+  ["quantity", "Tickets"],
+  ["amount", "Amount"],
+  ["merchant_id", "Merchant"],
+] as const;
+
+// Dominio e IBAN non sono nel mandato: li conosce solo il registro esercenti del verificatore.
+const REGISTRY_FIELDS = [
+  ["merchant_domain", "Site"],
+  ["target_iban", "IBAN"],
+] as const;
+
+/**
+ * Confronto 1-a-1 tra ciò che hai firmato e ciò che l'agente propone. Spiega il timbro, non lo
+ * sostituisce: firma e uso singolo vengono dal verdetto, e con il backend reale dominio e IBAN
+ * li controlla il registro del server (qui nessun registro hardcoded li giudica).
+ */
+function comparisonRows(
+  mandate: MandateObject,
+  proposal: ProposedTransaction,
+  verdict: FirewallVerdict,
+  offline: boolean,
+): CompareRow[] {
+  const checks = new Map(compareProposal(mandate, proposal).map((check) => [check.key, check]));
+  const local = (key: string, label: string): CompareRow => {
+    const check = checks.get(key);
+    return { label, signed: check?.allowed ?? "", proposed: check?.proposed ?? "", mark: check?.ok ? "ok" : "ko" };
+  };
+  const signed = verdict.signature_verified;
+  const singleUse = mandate.constraints.single_use;
+  return [
+    ...SIGNED_FIELDS.map(([key, label]) => local(key, label)),
+    ...REGISTRY_FIELDS.map(([key, label]): CompareRow =>
+      // Offline il registro del verificatore simulato è proprio quello del browser.
+      offline
+        ? local(key, label)
+        : { label, signed: "checked by the server registry", proposed: checks.get(key)?.proposed ?? "", mark: "server" },
+    ),
+    {
+      label: "Signature",
+      signed: "Ed25519",
+      proposed: signed ? "valid" : "invalid: mandate altered after signing",
+      mark: signed ? "ok" : "ko",
+    },
+    {
+      label: "Single use",
+      signed: singleUse ? "single payment" : "multiple payments",
+      // Con firma non valida il mandato sul server non è quello firmato: nessun ✓ su single_use.
+      proposed: !signed
+        ? "not trustworthy: invalid signature"
+        : verdict.idempotent_replay
+          ? "outcome already stored, no second send"
+          : "first use",
+      mark: !signed ? "unknown" : singleUse ? "ok" : "ko",
+    },
+  ];
+}
+
+function MarkCell({ mark, outcome }: { mark: Mark; outcome: Outcome }) {
+  switch (mark) {
+    case "ok":
+      // Il verde resta riservato: con esito bancario non confermato il ✓ è inchiostro.
+      return (
+        <span className={outcome === "unconfirmed" ? "text-ink" : "text-pass"}>
+          <span aria-hidden="true">✓</span>
+          <span className="sr-only">matches</span>
         </span>
-      </p>
-      <div
-        role="meter"
-        aria-labelledby="risk-label"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={clamped}
-        className="mt-1.5 h-2 rounded-full bg-paper"
-      >
-        <div className={`h-full rounded-full ${METER[outcome]}`} style={{ width: `${Math.max(clamped, 2)}%` }} />
-      </div>
-    </div>
+      );
+    case "ko":
+      return (
+        <span className="text-block">
+          <span aria-hidden="true">✗</span>
+          <span className="sr-only">does not match</span>
+        </span>
+      );
+    case "server":
+      return (
+        <span className="text-ink-soft" title="Checked by the server merchant registry: the outcome is in the stamp.">
+          <span aria-hidden="true">–</span>
+          <span className="sr-only">checked server-side</span>
+        </span>
+      );
+    default:
+      return (
+        <span className="text-ink-soft">
+          <span aria-hidden="true">–</span>
+          <span className="sr-only">cannot be verified</span>
+        </span>
+      );
+  }
+}
+
+// La tratta va a capo prima della freccia, mai in mezzo al nome di una stazione;
+// gli identificativi (MERCH_TRENITALIA) possono andare a capo dopo il trattino basso.
+const breakAtArrow = (value: string) => value.replace(" → ", "\n→\u00a0").replaceAll("_", "_\u200b");
+
+function Comparison({ rows, outcome }: { rows: CompareRow[]; outcome: Outcome }) {
+  const anyKo = rows.some((row) => row.mark === "ko");
+  const blocked = outcome === "blocked";
+  return (
+    <section aria-labelledby="compare-title" className="flex flex-col gap-2">
+      <h3 id="compare-title" className="sr-only">
+        Comparison between signed mandate and proposal
+      </h3>
+      <table className="w-full table-fixed text-left text-[0.9375rem] leading-snug tabular-nums">
+        <thead className="border-b border-ink/30 text-sm text-ink-soft">
+          <tr>
+            <th scope="col" className="w-[5.75rem] py-1.5 pr-3 font-medium">Field</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">You signed</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">The agent proposes</th>
+            <th scope="col" className="w-6 py-1.5"><span className="sr-only">Result</span></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-rule">
+          {rows.map((row) => (
+            <tr key={row.label} className="align-top">
+              <th scope="row" className="py-1.5 pr-3 font-normal whitespace-nowrap text-ink-soft">{row.label}</th>
+              <td className="py-1.5 pr-3 wrap-anywhere whitespace-pre-line">{breakAtArrow(row.signed)}</td>
+              <td className={`py-1.5 pr-3 wrap-anywhere whitespace-pre-line ${row.mark === "ko" ? "font-semibold text-block" : ""}`}>
+                {breakAtArrow(row.proposed)}
+              </td>
+              <td className="py-1.5 text-right text-xl leading-none font-black">
+                <MarkCell mark={row.mark} outcome={outcome} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* Il timbro è del backend: se il browser non vede il motivo (o ne vede uno che il backend non ha visto), lo dice. */}
+      {blocked && !anyKo && (
+        <p className="rounded-[3px] border-l-[3px] border-block bg-block-wash/60 px-3 py-2 text-sm">
+          <strong className="font-semibold">The block comes from server-side checks.</strong> The fields the browser can
+          compare all match: the payment is stopped by the verifier (merchant → IBAN and domain registry, expiry or
+          other rules). The reason is above and in the forensic report.
+        </p>
+      )}
+      {!blocked && anyKo && (
+        <p className="rounded-[3px] border-l-[3px] border-ink bg-paper px-3 py-2 text-sm">
+          <strong className="font-semibold">The backend decision stands.</strong> The browser sees differences in
+          this table, but the authoritative verdict is the verifier&apos;s, shown in the stamp.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -189,31 +319,31 @@ function Balance({ verdict, currency }: { verdict: FirewallVerdict; currency: st
   return (
     <section aria-labelledby="balance-title" className="mt-1 border-t border-rule pt-3">
       <h3 id="balance-title" className="text-sm font-semibold">
-        Saldo del conto
+        Account balance
       </h3>
       <dl className="mt-1.5 flex flex-wrap items-end gap-x-4 gap-y-2 tabular-nums">
         <div>
-          <dt className="text-sm text-ink-soft">Prima</dt>
+          <dt className="text-sm text-ink-soft">Before</dt>
           <dd className="text-lg">{formatAmount(verdict.balance_before)}</dd>
         </div>
         <span aria-hidden="true" className="pb-0.5 text-lg text-ink-soft">→</span>
         <div>
-          <dt className="text-sm text-ink-soft">{pending ? "Dopo (provvisorio)" : "Dopo"}</dt>
+          <dt className="text-sm text-ink-soft">{pending ? "After (provisional)" : "After"}</dt>
           <dd className={`text-[1.75rem] leading-tight font-semibold ${pending ? "text-ink-soft" : ""}`}>
             {formatAmount(verdict.balance_after)} <span className="text-base font-medium text-ink-soft">{currency}</span>
           </dd>
         </div>
         <div className="pb-1">
-          <dt className="sr-only">Variazione</dt>
+          <dt className="sr-only">Change</dt>
           <dd>
             {pending ? (
-              <span className="rounded-[3px] bg-agent px-2 py-0.5 text-sm font-semibold text-white">Saldo da verificare</span>
+              <span className="rounded-[3px] bg-agent px-2 py-0.5 text-sm font-semibold text-white">Balance to verify</span>
             ) : unchanged ? (
               protectedByFirewall ? (
-                <span className="rounded-[3px] bg-pass-wash px-2 py-0.5 text-sm font-semibold text-pass">Saldo invariato</span>
+                <span className="rounded-[3px] bg-pass-wash px-2 py-0.5 text-sm font-semibold text-pass">Balance unchanged</span>
               ) : (
                 <span className="rounded-[3px] border border-ink/40 bg-paper px-2 py-0.5 text-sm font-semibold text-ink">
-                  Saldo invariato: nessun addebito
+                  Balance unchanged: no charge
                 </span>
               )
             ) : (
@@ -229,7 +359,7 @@ function Balance({ verdict, currency }: { verdict: FirewallVerdict; currency: st
       </dl>
       {pending && (
         <p className="mt-1.5 text-sm text-ink-soft">
-          La banca non ha confermato l&apos;esito: il saldo mostrato potrebbe non essere ancora aggiornato.
+          The bank has not confirmed the outcome: the balance shown may not be up to date yet.
         </p>
       )}
     </section>
@@ -245,6 +375,7 @@ const STAMP: Record<Outcome, string> = {
 function Verdict({
   verdict,
   proposal,
+  mandate,
   mode,
   onResend,
   resending,
@@ -252,6 +383,7 @@ function Verdict({
 }: {
   verdict: FirewallVerdict;
   proposal: ProposedTransaction;
+  mandate: MandateObject;
   mode: Mode;
   onResend: () => void;
   resending: boolean;
@@ -261,13 +393,16 @@ function Verdict({
   const live = executionKind(mode, verdict.execution_mode) === "live";
   const payment = PAYMENT[verdict.payment_status] ?? { label: verdict.payment_status, pill: "border-2 border-ink/60 text-ink" };
   const note = paymentNote(verdict, live);
+  const comparison = (
+    <Comparison rows={comparisonRows(mandate, proposal, verdict, mode === "offline")} outcome={outcome} />
+  );
 
   return (
     <div className="flex flex-col gap-5">
       {verdict.idempotent_replay && (
         <p className="rounded-[3px] border-l-[3px] border-owner bg-owner-wash/70 px-3 py-2 text-sm">
-          <strong className="font-semibold">Esito già registrato.</strong> Il mandato è monouso: il backend ha restituito
-          l&apos;esito salvato senza inviare un secondo pagamento.
+          <strong className="font-semibold">Outcome already recorded.</strong> The mandate is single-use: the backend
+          returned the stored outcome without sending a second payment.
         </p>
       )}
 
@@ -275,31 +410,28 @@ function Verdict({
 
       <section aria-labelledby="firewall-title" className="flex flex-col gap-3">
         <h3 id="firewall-title" className="text-sm font-semibold">
-          Decisione del firewall
+          Firewall decision
         </h3>
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
-          <p
-            className={`stamp font-wide inline-block rounded-[4px] border-4 border-double px-4 py-2 text-[2.25rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
-          >
-            {outcome === "blocked" ? "Bloccato" : "Approvato"}
-          </p>
-          <RiskMeter score={verdict.risk_score} outcome={outcome} />
-        </div>
+        <p
+          className={`stamp font-wide self-start rounded-[4px] border-4 border-double px-4 py-2 text-[2.25rem] leading-none font-black tracking-[0.03em] uppercase ${STAMP[outcome]}`}
+        >
+          {outcome === "blocked" ? "Blocked" : "Approved"}
+        </p>
         {outcome === "unconfirmed" && (
           <p className="max-w-[58ch] text-[0.9375rem] leading-snug font-semibold">
-            Il firewall ha lasciato passare il mandato, ma il pagamento non risulta completato: conta l&apos;esito della
-            banca.
+            The firewall let the mandate through, but the payment is not completed: what counts is the bank&apos;s
+            outcome.
           </p>
         )}
         <p className="max-w-[58ch] text-[1.0625rem] leading-snug">{verdict.reason}</p>
-        <p className={`text-sm ${verdict.signature_verified ? "text-ink-soft" : "font-semibold text-block"}`}>
-          Firma Ed25519 del mandato: {verdict.signature_verified ? "valida" : "non valida, mandato alterato dopo la firma"}
-        </p>
       </section>
+
+      {/* Esito non confermato: il box della banca resta subito sotto il timbro, il confronto scende. */}
+      {outcome !== "unconfirmed" && comparison}
 
       <section aria-labelledby="obp-title" className="flex flex-col gap-2 rounded-[4px] border border-rule px-4 py-3.5">
         <h3 id="obp-title" className="text-sm font-semibold">
-          {live ? "Pagamento su Open Bank Project" : "Pagamento (simulato, nessun invio a Open Bank Project)"}
+          {live ? "Payment on Open Bank Project" : "Payment (simulated, nothing sent to Open Bank Project)"}
         </h3>
         <p>
           <span className={`inline-flex items-center rounded-[3px] px-3 py-1 text-lg leading-snug font-semibold ${payment.pill}`}>
@@ -308,21 +440,23 @@ function Verdict({
         </p>
         {note && <p className="text-sm text-ink-soft">{note}</p>}
         <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-sm">
-          <dt className="text-ink-soft">ID transazione</dt>
+          <dt className="text-ink-soft">Transaction ID</dt>
           <dd>
             {verdict.obp_transaction_id ? (
               <Hash value={verdict.obp_transaction_id} head={18} tail={6} className="font-semibold text-ink" />
             ) : (
-              "nessuna transazione"
+              "no transaction"
             )}
           </dd>
         </dl>
         <Balance verdict={verdict} currency={proposal.currency} />
       </section>
 
+      {outcome === "unconfirmed" && comparison}
+
       {verdict.forensic_diff && (
         <details className="text-sm" open={outcome === "blocked"}>
-          <summary className="cursor-pointer font-semibold">Referto forense del verificatore</summary>
+          <summary className="cursor-pointer font-semibold">Verifier forensic report</summary>
           <pre className="mt-2 overflow-x-auto rounded-[3px] bg-paper px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap">
             {verdict.forensic_diff}
           </pre>
@@ -330,23 +464,17 @@ function Verdict({
       )}
 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-1.5 border-t border-rule pt-4 text-sm">
-        <dt className="text-ink-soft">Esecuzione</dt>
-        <dd>
-          <ExecutionBadge mode={mode} execution={verdict.execution_mode} />
-        </dd>
-        <dt className="text-ink-soft">Voce di audit</dt>
-        <dd><Hash value={verdict.audit_entry_hash_sha256} head={16} tail={8} /></dd>
-        <dt className="text-ink-soft">Voce precedente</dt>
-        <dd><Hash value={verdict.prev_audit_hash_sha256} head={16} tail={8} /></dd>
-        <dt className="sr-only">Origine</dt>
-        <dd className="col-span-2 pt-1"><ModeTag mode={mode} /></dd>
+        <dt className="text-ink-soft">Audit entry</dt>
+        <dd><Hash value={verdict.audit_entry_hash_sha256} head={10} tail={6} /></dd>
+        <dt className="text-ink-soft">Risk score</dt>
+        <dd className="tabular-nums">{Math.max(0, Math.min(100, verdict.risk_score))}/100</dd>
       </dl>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <SecondaryButton type="button" onClick={onResend} disabled={disabled || resending} aria-busy={resending}>
-          {resending ? "Invio in corso…" : "Invia di nuovo (test doppio clic)"}
+          {resending ? "Sending…" : "Send again (double-click test)"}
         </SecondaryButton>
-        <span className="text-sm text-ink-soft">Stessa richiesta: deve tornare lo stesso esito, senza un secondo addebito.</span>
+        <span className="text-sm text-ink-soft">Same request: the same outcome must come back, with no second charge.</span>
       </div>
     </div>
   );
@@ -354,6 +482,7 @@ function Verdict({
 
 export function VerifierPanel({
   proposal,
+  mandate,
   verdict,
   tamperTest,
   onVerify,
@@ -364,6 +493,8 @@ export function VerifierPanel({
   className,
 }: {
   proposal: ProposedTransaction | null;
+  /** Mandato firmato dall'utente: serve al confronto campo per campo sotto il timbro. */
+  mandate: MandateObject | null;
   verdict: FirewallVerdict | null;
   tamperTest: boolean;
   onVerify: () => void;
@@ -374,15 +505,10 @@ export function VerifierPanel({
   className?: string;
 }) {
   return (
-    <Column step={3} title="Esito del pagamento" actor="Verificatore isolato e Open Bank Project" tone="verifier" className={className}>
-      <p className="max-w-[54ch] text-[0.9375rem] leading-snug text-ink-soft">
-        Il verificatore riceve solo il mandato firmato e la proposta dell&apos;agente. Non vede la pagina web,
-        quindi il testo nascosto non può influenzarlo.
-      </p>
-
+    <Column step={3} title="Payment outcome" actor="Isolated verifier and Open Bank Project" tone="verifier" className={className}>
       {!proposal && (
         <p className="rounded-[4px] border border-dashed border-rule px-4 py-6 text-[0.9375rem] text-ink-soft">
-          Quando l&apos;agente propone un pagamento, verificalo qui prima che arrivi alla banca.
+          When the agent proposes a payment, verify it here before it reaches the bank.
         </p>
       )}
 
@@ -390,14 +516,14 @@ export function VerifierPanel({
         <>
           {tamperTest && (
             <p className="rounded-[3px] border-l-[3px] border-block bg-block-wash/60 px-3 py-2 text-sm">
-              <strong className="font-semibold">Test mandato alterato attivo.</strong> Prima della verifica il mandato
-              salvato viene modificato (tamper_mandate_test): l&apos;uso singolo viene tolto
-              (<code className="font-mono text-[0.8125rem]">single_use</code> da true a false) e il mandato monouso
-              diventerebbe riutilizzabile. La firma Ed25519 non deve più tornare.
+              <strong className="font-semibold">Tampered mandate test on.</strong> Before verification the stored
+              mandate is modified (tamper_mandate_test): single use is removed
+              (<code className="font-mono text-[0.8125rem]">single_use</code> from true to false) and the single-use
+              mandate would become reusable. The Ed25519 signature must no longer verify.
             </p>
           )}
-          <ActionButton type="button" tone="verifier" onClick={onVerify} busy={busy} busyLabel="Verifica in corso…" disabled={disabled}>
-            Verifica e paga
+          <ActionButton type="button" tone="verifier" onClick={onVerify} busy={busy} busyLabel="Verifying…" disabled={disabled}>
+            Verify and pay
           </ActionButton>
         </>
       )}
@@ -405,10 +531,11 @@ export function VerifierPanel({
       {error && <ErrorPanel error={error} />}
 
       <div aria-live="polite">
-        {verdict && proposal && mode && (
+        {verdict && proposal && mandate && mode && (
           <Verdict
             verdict={verdict}
             proposal={proposal}
+            mandate={mandate}
             mode={mode}
             onResend={onVerify}
             resending={busy}

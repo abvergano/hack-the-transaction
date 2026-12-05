@@ -80,7 +80,7 @@ function formatIssue(issue: unknown): string {
 /** Estrae il messaggio d'errore di FastAPI ({"detail": ...}) o il testo grezzo. */
 async function readErrorDetail(response: Response): Promise<string> {
   const text = await response.text().catch(() => "");
-  if (!text.trim()) return response.statusText || "nessun dettaglio nella risposta";
+  if (!text.trim()) return response.statusText || "no detail in the response";
   try {
     const body = JSON.parse(text) as Record<string, unknown>;
     const detail = body.detail ?? body.message ?? body.error;
@@ -120,9 +120,9 @@ async function request<T>(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
-      throw new ApiError(`nessuna risposta entro ${timeoutMs / 1000} secondi`, "timeout", endpoint);
+      throw new ApiError(`no response within ${timeoutMs / 1000} seconds`, "timeout", endpoint);
     }
-    throw new ApiError(`backend non raggiungibile su ${API_BASE_URL}`, "network", endpoint);
+    throw new ApiError(`backend unreachable at ${API_BASE_URL}`, "network", endpoint);
   }
 
   if (!response.ok) {
@@ -134,7 +134,7 @@ async function request<T>(
   try {
     json = await response.json();
   } catch {
-    throw new ApiError("la risposta non è JSON valido", "contract", endpoint, response.status);
+    throw new ApiError("the response is not valid JSON", "contract", endpoint, response.status);
   }
   // Chiavi E tipi: un null o un number al posto di una stringa non deve arrivare ai componenti.
   const violations = [
@@ -142,9 +142,9 @@ async function request<T>(
     ...(options.validate ? options.validate(json) : []),
   ];
   if (violations.length > 0) {
-    const label = options.contract ?? "atteso";
+    const label = options.contract ?? "expected";
     throw new ApiError(
-      `risposta fuori contratto ${label}: ${violations.join("; ")}`,
+      `response violates contract ${label}: ${violations.join("; ")}`,
       "contract",
       endpoint,
       response.status,
@@ -159,7 +159,7 @@ async function request<T>(
  */
 export async function checkHealth(): Promise<ApiError | null> {
   if (!BACKEND_CONFIGURED) {
-    return new ApiError("NEXT_PUBLIC_API_BASE_URL è vuoto", "network", "GET /health");
+    return new ApiError("NEXT_PUBLIC_API_BASE_URL is empty", "network", "GET /health");
   }
   const endpoint = "GET /health";
   try {
@@ -172,9 +172,9 @@ export async function checkHealth(): Promise<ApiError | null> {
     return new ApiError(`HTTP ${response.status}: ${detail}`, "http", endpoint, response.status);
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
-      return new ApiError(`nessuna risposta entro ${HEALTH_TIMEOUT_MS / 1000} secondi`, "timeout", endpoint);
+      return new ApiError(`no response within ${HEALTH_TIMEOUT_MS / 1000} seconds`, "timeout", endpoint);
     }
-    return new ApiError(`backend non raggiungibile su ${API_BASE_URL}`, "network", endpoint);
+    return new ApiError(`backend unreachable at ${API_BASE_URL}`, "network", endpoint);
   }
 }
 
@@ -202,7 +202,7 @@ function emptySessionFields(value: unknown): string[] {
   const body = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return ["session_token", "demo_session_id"]
     .filter((key) => typeof body[key] === "string" && !(body[key] as string).trim())
-    .map((key) => `${key} vuoto`);
+    .map((key) => `${key} empty`);
 }
 
 /**
@@ -273,13 +273,13 @@ export function evaluateAndPay(session: Session, body: EvaluateAndPayRequest): P
 export function describeError(error: unknown): { title: string; detail: string; endpoint?: string } {
   if (error instanceof ApiError) {
     const titles: Record<ApiErrorKind, string> = {
-      http: "Il backend ha risposto con un errore",
-      timeout: "Il backend non ha risposto in tempo",
-      network: "Backend non raggiungibile",
-      contract: "Risposta del backend fuori contratto",
-      simulated: "La simulazione ha rifiutato la richiesta",
+      http: "The backend responded with an error",
+      timeout: "The backend did not respond in time",
+      network: "Backend unreachable",
+      contract: "Backend response violates the contract",
+      simulated: "The simulation rejected the request",
     };
     return { title: titles[error.kind], detail: error.message, endpoint: error.endpoint };
   }
-  return { title: "Errore inatteso", detail: error instanceof Error ? error.message : String(error) };
+  return { title: "Unexpected error", detail: error instanceof Error ? error.message : String(error) };
 }

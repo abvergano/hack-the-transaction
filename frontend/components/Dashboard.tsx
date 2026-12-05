@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ApiError,
   BACKEND_CONFIGURED,
@@ -38,18 +38,18 @@ import { VerifierPanel } from "./VerifierPanel";
 type Panel = "mandate" | "agent" | "verify";
 type Busy = "session" | "preview" | "confirm" | "shop" | "verify" | null;
 
-const NO_MOCK_HINT = "Nessun dato simulato è stato usato al suo posto.";
+const NO_MOCK_HINT = "No simulated data was used in its place.";
 const PAYMENT_UNKNOWN_HINT =
-  "Il pagamento potrebbe essere già partito: verifica l'esito prima di riprovare. Con lo stesso mandato il backend deve restituire l'esito salvato, senza un secondo addebito.";
+  "The payment may already have been sent: check the outcome before retrying. With the same mandate the backend must return the stored outcome, with no second charge.";
 
 /** Errore reale di GET /health (HTTP, timeout o rete) per il banner della sessione. */
 function healthError(failure: ApiError): ShownError {
   const shown = describeError(failure);
   return {
     ...shown,
-    detail: `${shown.detail}. Nessuna sessione aperta sul backend reale.`,
+    detail: `${shown.detail}. No session open on the real backend.`,
     hint: OFFLINE_ALLOWED
-      ? `${NO_MOCK_HINT} Puoi riprovare o aprire esplicitamente una sessione in simulazione offline.`
+      ? `${NO_MOCK_HINT} You can retry or explicitly open a session in offline simulation.`
       : NO_MOCK_HINT,
   };
 }
@@ -57,13 +57,13 @@ function healthError(failure: ApiError): ShownError {
 /** MandatePreviewRequest: la sessione utente non va nel body, il backend la ricava da X-Session-Token. */
 function buildPreviewRequest(draft: MandateDraft): MandatePreviewRequest | string {
   const prompt = draft.prompt.trim();
-  if (!prompt) return "Scrivi cosa deve comprare l'agente.";
-  if (!draft.origin.trim() || !draft.destination.trim()) return "Indica la stazione di partenza e quella di arrivo.";
-  if (!isIsoDate(draft.travelDate)) return "Scegli una data di viaggio valida.";
+  if (!prompt) return "Write what the agent should buy.";
+  if (!draft.origin.trim() || !draft.destination.trim()) return "Enter the departure and arrival stations.";
+  if (!isIsoDate(draft.travelDate)) return "Choose a valid travel date.";
   const quantity = Number(draft.quantity);
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9) return "Il numero di biglietti va da 1 a 9.";
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9) return "The number of tickets must be between 1 and 9.";
   const maxAmount = normalizeAmount(draft.maxAmount);
-  if (maxAmount === null || toCents(maxAmount) === 0) return "Inserisci un limite valido, ad esempio 100 o 99,50.";
+  if (maxAmount === null || toCents(maxAmount) === 0) return "Enter a valid limit, for example 100 or 99.50.";
   return {
     user_prompt: prompt,
     origin: draft.origin.trim(),
@@ -77,15 +77,15 @@ function buildPreviewRequest(draft: MandateDraft): MandatePreviewRequest | strin
 
 function constraintSummary(mandate: MandateObject): string {
   const c = mandate.constraints;
-  const tickets = c.quantity === 1 ? "1 biglietto" : `${c.quantity} biglietti`;
-  return `${c.origin} → ${c.destination}, ${formatTravelDate(c.travel_date)}, ${tickets}, fino a ${formatAmount(c.max_amount)} ${c.currency}`;
+  const tickets = c.quantity === 1 ? "1 ticket" : `${c.quantity} tickets`;
+  return `${c.origin} → ${c.destination}, ${formatTravelDate(c.travel_date)}, ${tickets}, up to ${formatAmount(c.max_amount)} ${c.currency}`;
 }
 
 const PAYMENT_LOG: Record<string, string> = {
-  COMPLETED: "pagamento completato",
-  PENDING_VERIFICATION: "esito del pagamento da verificare",
-  REJECTED_BY_BANK: "pagamento rifiutato dalla banca",
-  NOT_SENT: "pagamento non inviato",
+  COMPLETED: "payment completed",
+  PENDING_VERIFICATION: "payment outcome to verify",
+  REJECTED_BY_BANK: "payment rejected by the bank",
+  NOT_SENT: "payment not sent",
 };
 
 /**
@@ -94,19 +94,28 @@ const PAYMENT_LOG: Record<string, string> = {
  */
 function verdictLog(decision: FirewallVerdict): { action: string; outcome: NonNullable<AuditEvent["outcome"]> } {
   if (decision.firewall_decision !== "APPROVED") {
-    return { action: decision.idempotent_replay ? "Ha restituito l'esito già salvato" : "Ha bloccato il pagamento", outcome: "block" };
+    return { action: decision.idempotent_replay ? "Returned the stored outcome" : "Blocked the payment", outcome: "block" };
   }
   const byPayment: Record<FirewallVerdict["payment_status"], { action: string; outcome: NonNullable<AuditEvent["outcome"]> }> = {
-    COMPLETED: { action: "Ha approvato il pagamento", outcome: "pass" },
-    PENDING_VERIFICATION: { action: "Ha approvato, esito della banca da verificare", outcome: "pending" },
-    REJECTED_BY_BANK: { action: "Ha approvato, la banca ha rifiutato", outcome: "block" },
-    NOT_SENT: { action: "Ha approvato, non inviato alla banca", outcome: "error" },
+    COMPLETED: { action: "Approved the payment", outcome: "pass" },
+    PENDING_VERIFICATION: { action: "Approved, bank outcome to verify", outcome: "pending" },
+    REJECTED_BY_BANK: { action: "Approved, the bank rejected", outcome: "block" },
+    NOT_SENT: { action: "Approved, not sent to the bank", outcome: "error" },
   };
-  const entry = byPayment[decision.payment_status] ?? { action: "Ha approvato il pagamento", outcome: "pending" };
-  return decision.idempotent_replay ? { ...entry, action: "Ha restituito l'esito già salvato" } : entry;
+  const entry = byPayment[decision.payment_status] ?? { action: "Approved the payment", outcome: "pending" };
+  return decision.idempotent_replay ? { ...entry, action: "Returned the stored outcome" } : entry;
 }
 
+// La query string non cambia senza ricaricare la pagina: nessuna sottoscrizione.
+const subscribeNever = () => () => {};
+
 export function Dashboard() {
+  /** Modalità presentazione (?pitch). Letta solo nel browser: prerender e idratazione partono da false. */
+  const pitch = useSyncExternalStore(
+    subscribeNever,
+    () => new URLSearchParams(window.location.search).has("pitch"),
+    () => false,
+  );
   const [backend, setBackend] = useState<BackendStatus>(BACKEND_CONFIGURED ? "checking" : "unconfigured");
   const [session, setSession] = useState<Session | null>(null);
   const [sessionNumber, setSessionNumber] = useState(0);
@@ -196,8 +205,8 @@ export function Dashboard() {
         resetFlow();
         log({
           actor: "system",
-          action: "Sessione demo aperta",
-          detail: `${reason} Utente ${next.userId}, saldo di apertura ${formatAmount(next.openingBalance)} ${next.currency}, esecuzione ${next.executionMode}.`,
+          action: "Demo session opened",
+          detail: `${reason} User ${next.userId}, opening balance ${formatAmount(next.openingBalance)} ${next.currency}, execution ${next.executionMode}.`,
           mode,
           sessionStart: { number, demoSessionId: next.demoSessionId },
         });
@@ -205,13 +214,13 @@ export function Dashboard() {
         const shown = describeError(caught);
         const previous = sessionRef.current;
         const fallbackNote = previous
-          ? `La sessione demo ${sessionCount.current} (${previous.mode === "live" ? "backend reale" : "simulazione offline"}) resta attiva.`
+          ? `Demo session ${sessionCount.current} (${previous.mode === "live" ? "real backend" : "offline simulation"}) stays active.`
           : "";
         setSessionError({
           mode,
           error: {
             ...shown,
-            title: mode === "live" ? "Impossibile aprire una sessione sul backend reale" : shown.title,
+            title: mode === "live" ? "Could not open a session on the real backend" : shown.title,
             hint: [mode === "live" ? NO_MOCK_HINT : "", fallbackNote].filter(Boolean).join(" "),
           },
         });
@@ -237,7 +246,7 @@ export function Dashboard() {
       if (cancelled) return;
       if (!BACKEND_CONFIGURED) {
         if (OFFLINE_ALLOWED) {
-          await openDemoSession("offline", "Nessun backend configurato: sessione in simulazione offline.");
+          await openDemoSession("offline", "No backend configured: session in offline simulation.");
         }
         return;
       }
@@ -248,7 +257,7 @@ export function Dashboard() {
         return;
       }
       setBackend("online");
-      await openDemoSession("live", "Aperta all'avvio sul backend reale.");
+      await openDemoSession("live", "Opened at startup on the real backend.");
     })();
     return () => {
       cancelled = true;
@@ -269,21 +278,21 @@ export function Dashboard() {
     }
     setBackend("online");
     if (sessionRef.current?.mode !== "live") {
-      await openDemoSession("live", "Backend di nuovo raggiungibile: sessione sul backend reale.");
+      await openDemoSession("live", "Backend reachable again: session on the real backend.");
     }
   }
 
   function handleModeChange(mode: Mode) {
     void openDemoSession(
       mode,
-      mode === "live" ? "Passaggio al backend reale scelto dall'utente." : "Passaggio alla simulazione offline scelto dall'utente.",
+      mode === "live" ? "Switch to the real backend chosen by the user." : "Switch to offline simulation chosen by the user.",
     );
   }
 
   function handleNewSession() {
     void openDemoSession(
       targetMode,
-      "Nuova Sessione Demo: flusso pulito, lo storico precedente resta qui sotto e nella catena SHA-256.",
+      "New Demo Session: clean flow, the previous history stays below and in the SHA-256 chain.",
     );
   }
 
@@ -296,7 +305,7 @@ export function Dashboard() {
     if (!active) return;
     const request = buildPreviewRequest(draft);
     if (typeof request === "string") {
-      setErrors((previous) => ({ ...previous, mandate: { title: "Controlla la richiesta", detail: request } }));
+      setErrors((previous) => ({ ...previous, mandate: { title: "Check the request", detail: request } }));
       return;
     }
     setBusy("preview");
@@ -308,8 +317,8 @@ export function Dashboard() {
       log({
         actor: "owner",
         actorId: result.authorized_by_user.user_id,
-        action: "Ha chiesto l'anteprima del mandato",
-        detail: `Richiesta: “${request.user_prompt}” Vincoli: ${constraintSummary(result)}.`,
+        action: "Requested the mandate preview",
+        detail: `Request: “${request.user_prompt}” Constraints: ${constraintSummary(result)}.`,
       });
     } catch (caught) {
       fail("mandate", caught);
@@ -323,8 +332,8 @@ export function Dashboard() {
       log({
         actor: "owner",
         actorId: preview.authorized_by_user.user_id,
-        action: "Ha scartato l'anteprima",
-        detail: `Anteprima ${preview.mandate_id} non confermata: nessuna firma.`,
+        action: "Discarded the preview",
+        detail: `Preview ${preview.mandate_id} not confirmed: no signature.`,
       });
     }
     setPreview(null);
@@ -341,14 +350,14 @@ export function Dashboard() {
       const signed = await confirmMandate(active, { mandate_id: preview.mandate_id, confirmed_by_user: true });
       if (!signed.service_signature_ed25519 || signed.status !== "CONFIRMED") {
         throw new ApiError(
-          `il mandato restituito è in stato ${signed.status} e ${signed.service_signature_ed25519 ? "firmato" : "senza firma Ed25519"}`,
+          `the returned mandate is in status ${signed.status} and ${signed.service_signature_ed25519 ? "signed" : "without an Ed25519 signature"}`,
           "contract",
           endpoint,
         );
       }
       if (signed.mandate_id !== preview.mandate_id || canonicalJson(signed.constraints) !== canonicalJson(preview.constraints)) {
         throw new ApiError(
-          "il mandato firmato non corrisponde all'anteprima che hai confermato: non viene usato",
+          "the signed mandate does not match the preview you confirmed: it is not used",
           "contract",
           endpoint,
         );
@@ -357,14 +366,14 @@ export function Dashboard() {
       log({
         actor: "owner",
         actorId: signed.authorized_by_user.user_id,
-        action: "Ha confermato il mandato",
-        detail: `Anteprima ${signed.mandate_id} confermata${signed.authorized_by_user.confirmed_at ? ` alle ${formatTime(signed.authorized_by_user.confirmed_at)}` : ""}: ${constraintSummary(signed)}.`,
+        action: "Confirmed the mandate",
+        detail: `Preview ${signed.mandate_id} confirmed${signed.authorized_by_user.confirmed_at ? ` at ${formatTime(signed.authorized_by_user.confirmed_at)}` : ""}: ${constraintSummary(signed)}.`,
       });
       log({
         actor: "service",
         actorId: signed.public_key_id,
-        action: "Ha firmato il mandato con Ed25519",
-        detail: `Mandato ${signed.mandate_id} delegato all'agente ${signed.agent_passport_id}, monouso, scade alle ${formatTime(signed.constraints.expires_at)}. SHA-256 canonico ${middleTruncate(signed.canonical_payload_sha256)}.`,
+        action: "Signed the mandate with Ed25519",
+        detail: `Mandate ${signed.mandate_id} delegated to agent ${signed.agent_passport_id}, single-use, expires at ${formatTime(signed.constraints.expires_at)}. Canonical SHA-256 ${middleTruncate(signed.canonical_payload_sha256)}.`,
       });
     } catch (caught) {
       fail("mandate", caught);
@@ -398,8 +407,8 @@ export function Dashboard() {
       log({
         actor: "agent",
         actorId: proposed.agent_passport_id,
-        action: "Ha proposto un'offerta dal catalogo",
-        detail: `Scenario "${scenario.label}": ${proposed.offer_id}, ${formatAmount(proposed.amount)} ${proposed.currency} a ${proposed.merchant_name} (${proposed.merchant_domain}), IBAN ${formatIban(proposed.target_iban)}, ${proposed.origin} → ${proposed.destination}.`,
+        action: "Proposed an offer from the catalog",
+        detail: `Scenario "${scenario.label}": ${proposed.offer_id}, ${formatAmount(proposed.amount)} ${proposed.currency} to ${proposed.merchant_name} (${proposed.merchant_domain}), IBAN ${formatIban(proposed.target_iban)}, ${proposed.origin} → ${proposed.destination}.`,
       });
     } catch (caught) {
       fail("agent", caught);
@@ -434,7 +443,7 @@ export function Dashboard() {
       log({
         actor: "verifier",
         action: entry.action,
-        detail: `Mandato umano di ${mandate.authorized_by_user.user_id}, proposta dell'agente ${proposal.data.agent_passport_id}${scenario.tamper ? " (test mandato alterato)" : ""}. ${decision.reason} Esito: ${payment}${decision.obp_transaction_id ? `, transazione ${decision.obp_transaction_id}` : ""}, esecuzione ${decision.execution_mode}.`,
+        detail: `Human mandate from ${mandate.authorized_by_user.user_id}, proposal from agent ${proposal.data.agent_passport_id}${scenario.tamper ? " (tampered mandate test)" : ""}. ${decision.reason} Outcome: ${payment}${decision.obp_transaction_id ? `, transaction ${decision.obp_transaction_id}` : ""}, execution ${decision.execution_mode}.`,
         outcome: entry.outcome,
         chain: { prev: decision.prev_audit_hash_sha256, entry: decision.audit_entry_hash_sha256 },
       });
@@ -454,7 +463,7 @@ export function Dashboard() {
   const currentScenario = findScenario(proposal?.scenarioId ?? scenarioId);
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col" data-pitch={pitch || undefined}>
       <Header
         userId={mandate?.authorized_by_user.user_id ?? session?.userId ?? DEMO_USER_ID}
         backend={backend}
@@ -467,6 +476,7 @@ export function Dashboard() {
         onNewSession={handleNewSession}
         onRetry={handleRetryBackend}
         busy={busy !== null}
+        pitch={pitch}
       />
 
       {sessionError && (
@@ -481,20 +491,20 @@ export function Dashboard() {
                   onClick={() =>
                     sessionError.mode === "live" && backend !== "online"
                       ? void handleRetryBackend()
-                      : void openDemoSession(sessionError.mode, "Nuovo tentativo scelto dall'utente.")
+                      : void openDemoSession(sessionError.mode, "New attempt chosen by the user.")
                   }
                 >
-                  Riprova
+                  Retry
                 </SecondaryButton>
                 {OFFLINE_ALLOWED && sessionError.mode === "live" && (
                   <SecondaryButton
                     type="button"
                     disabled={busy !== null}
                     onClick={() =>
-                      void openDemoSession("offline", "Simulazione offline scelta dall'utente dopo un errore del backend.")
+                      void openDemoSession("offline", "Offline simulation chosen by the user after a backend error.")
                     }
                   >
-                    Apri una sessione in simulazione offline
+                    Open a session in offline simulation
                   </SecondaryButton>
                 )}
               </div>
@@ -505,7 +515,7 @@ export function Dashboard() {
 
       {session && <ExecutionBanner mode={session.mode} execution={execution} />}
 
-      <main className="grid border-y border-rule lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_0.875rem_minmax(0,1.15fr)]">
+      <main className="grid border-y border-rule lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.125rem_minmax(0,1.15fr)]">
         <MandatePanel
           className="border-b border-rule lg:border-r lg:border-b-0"
           ready={session !== null}
@@ -522,7 +532,6 @@ export function Dashboard() {
           error={errors.mandate ?? null}
           signature={signature}
           consumed={consumed}
-          mode={mode}
         />
         <AgentPanel
           scenarioId={scenarioId}
@@ -537,10 +546,18 @@ export function Dashboard() {
           mandate={mandate}
           mode={mode}
         />
-        <div aria-hidden="true" className="air-gap h-3.5 border-y border-rule lg:h-auto lg:border-x lg:border-y-0" />
+        <div
+          className="air-gap flex justify-center border-y border-rule py-1 lg:border-x lg:border-y-0 lg:py-0"
+          title="The verifier does not see the web page read by the agent: hidden text cannot influence it."
+        >
+          <p className="bg-surface px-2 text-center text-xs leading-none font-semibold tracking-[0.04em] text-ink lg:sticky lg:top-6 lg:mt-7 lg:h-max lg:px-[5px] lg:py-2 lg:whitespace-nowrap lg:[writing-mode:vertical-rl]">
+            Zero-trust isolation · signed mandate and proposal only
+          </p>
+        </div>
         <VerifierPanel
           className="bg-vault"
           proposal={proposal?.data ?? null}
+          mandate={mandate}
           verdict={verdict}
           tamperTest={currentScenario.tamper}
           onVerify={handleVerify}
@@ -550,7 +567,7 @@ export function Dashboard() {
           mode={mode}
         />
       </main>
-      <AuditTrail events={events} />
+      {!pitch && <AuditTrail events={events} />}
     </div>
   );
 }

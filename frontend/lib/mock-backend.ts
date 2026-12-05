@@ -71,7 +71,7 @@ function getServiceKey(): SigningKey {
 /** Come le rotte protette del backend: serve l'X-Session-Token della sessione aperta. */
 function requireSession(token: string): SimulatedSession {
   if (!session || token !== session.token) {
-    throw new SimulatedError(401, "Token di sessione mancante o non valido.");
+    throw new SimulatedError(401, "Missing or invalid session token.");
   }
   return session;
 }
@@ -79,9 +79,9 @@ function requireSession(token: string): SimulatedSession {
 /** Il mandato deve esistere ed essere della sessione demo corrente. */
 function sessionMandate(active: SimulatedSession, mandateId: string): MandateObject {
   const mandate = mandates.get(mandateId);
-  if (!mandate) throw new SimulatedError(404, "Mandato non trovato.");
+  if (!mandate) throw new SimulatedError(404, "Mandate not found.");
   if (mandate.demo_session_id !== active.demoSessionId) {
-    throw new SimulatedError(409, "Il mandato appartiene a una sessione demo precedente.");
+    throw new SimulatedError(409, "The mandate belongs to a previous demo session.");
   }
   return mandate;
 }
@@ -115,16 +115,16 @@ export function previewMandate(token: string, request: MandatePreviewRequest): M
   const { demoSessionId, userSessionId } = requireSession(token);
   const maxAmount = normalizeAmount(request.max_amount);
   if (maxAmount === null || toCents(maxAmount) === 0) {
-    throw new SimulatedError(422, "max_amount deve essere un importo positivo, ad esempio \"100.00\".");
+    throw new SimulatedError(422, "max_amount must be a positive amount, for example \"100.00\".");
   }
   if (!request.origin.trim() || !request.destination.trim()) {
-    throw new SimulatedError(422, "Indica stazione di partenza e di arrivo.");
+    throw new SimulatedError(422, "Enter the departure and arrival stations.");
   }
   if (!isIsoDate(request.travel_date)) {
-    throw new SimulatedError(422, "travel_date deve essere una data AAAA-MM-GG.");
+    throw new SimulatedError(422, "travel_date must be a YYYY-MM-DD date.");
   }
   if (!Number.isInteger(request.quantity) || request.quantity < 1 || request.quantity > 9) {
-    throw new SimulatedError(422, "quantity deve essere un intero tra 1 e 9.");
+    throw new SimulatedError(422, "quantity must be an integer between 1 and 9.");
   }
 
   const key = getServiceKey();
@@ -158,12 +158,12 @@ export function previewMandate(token: string, request: MandatePreviewRequest): M
 export function confirmMandate(token: string, request: MandateConfirmRequest): MandateObject {
   const mandate = sessionMandate(requireSession(token), request.mandate_id);
   if (request.confirmed_by_user !== true) {
-    throw new SimulatedError(422, "confirmed_by_user deve essere true: serve la conferma esplicita dell'utente.");
+    throw new SimulatedError(422, "confirmed_by_user must be true: the user's explicit confirmation is required.");
   }
   if (mandate.status !== "PREVIEW") return clone(mandate);
   if (isExpired(mandate)) {
     mandate.status = "EXPIRED";
-    throw new SimulatedError(410, "Anteprima scaduta: preparane una nuova.");
+    throw new SimulatedError(410, "Preview expired: prepare a new one.");
   }
   mandate.status = "CONFIRMED";
   mandate.authorized_by_user.confirmed_at = new Date().toISOString();
@@ -176,7 +176,7 @@ export function confirmMandate(token: string, request: MandateConfirmRequest): M
 export function simulateShop(token: string, { mandate_id, scenario }: ShopSimulateRequest): ProposedTransaction {
   const mandate = sessionMandate(requireSession(token), mandate_id);
   if (mandate.status === "PREVIEW") {
-    throw new SimulatedError(409, "Il mandato non è ancora confermato: l'agente non può proporre pagamenti.");
+    throw new SimulatedError(409, "The mandate is not confirmed yet: the agent cannot propose payments.");
   }
   const offer = OFFER_CATALOG[scenario];
   const unitCents = toCents(offer.unit_price) ?? 0;
@@ -206,7 +206,7 @@ export function evaluateAndPay(token: string, request: EvaluateAndPayRequest): F
   const active = requireSession(token);
   const stored = sessionMandate(active, request.mandate_id);
   const proposal = proposals.get(request.proposal_id);
-  if (!proposal) throw new SimulatedError(404, "Proposta non trovata.");
+  if (!proposal) throw new SimulatedError(404, "Proposal not found.");
 
   const previous = verdictByProposal.get(request.proposal_id);
   if (previous && !request.tamper_mandate_test) return { ...previous, idempotent_replay: true };
@@ -221,7 +221,7 @@ export function evaluateAndPay(token: string, request: EvaluateAndPayRequest): F
 
   const signature = verifyMandateSignature(mandate, trustedKeys);
   if (request.tamper_mandate_test && !signature.verified) {
-    signature.detail = `${signature.detail.replace(/\.$/, "")} (test: constraints.single_use portato da true a false, il mandato monouso diventerebbe riutilizzabile).`;
+    signature.detail = `${signature.detail.replace(/\.$/, "")} (test: constraints.single_use changed from true to false, the single-use mandate would become reusable).`;
   }
 
   // Mandato monouso già consumato: restituisce l'esito salvato, nessun secondo invio.
@@ -234,8 +234,8 @@ export function evaluateAndPay(token: string, request: EvaluateAndPayRequest): F
     assessment = {
       approved: false,
       riskScore: 60,
-      reason: "Il mandato è scaduto: chiedi all'utente di confermarne uno nuovo.",
-      forensicDiff: `- expires_at: il mandato valeva fino a ${mandate.constraints.expires_at}`,
+      reason: "The mandate has expired: ask the user to confirm a new one.",
+      forensicDiff: `- expires_at: the mandate was valid until ${mandate.constraints.expires_at}`,
     };
   }
 

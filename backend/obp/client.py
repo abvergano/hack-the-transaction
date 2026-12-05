@@ -35,7 +35,8 @@ class OBPClient:
         demo_fallback: bool,
         bank_id: str | None = None,
         account_id: str | None = None,
-        timeout_s: float = 4.0,
+        # 10s: la sandbox OBP lenta supera i 4s e finiva in PENDING_VERIFICATION; il frontend attende 25s sul pagamento.
+        timeout_s: float = 10.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.username = username

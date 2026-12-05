@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Niente badge di sviluppo sul proiettore: errori di compilazione e runtime restano visibili.
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

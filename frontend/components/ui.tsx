@@ -38,7 +38,7 @@ export function Column({
         </span>
         <div>
           <h2 id={titleId} className="text-[1.625rem] leading-tight font-semibold">
-            <span className="sr-only">Passo {step}: </span>
+            <span className="sr-only">Step {step}: </span>
             {title}
           </h2>
           <p className="mt-1 flex items-center gap-2 text-sm text-ink-soft">
@@ -98,17 +98,6 @@ export function SecondaryButton({
   );
 }
 
-/** Da dove arriva un dato: backend reale o simulazione offline. Sempre visibile. */
-export function ModeTag({ mode }: { mode: Mode }) {
-  const live = mode === "live";
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft">
-      <span aria-hidden="true" className={`size-1.5 rounded-full ${live ? "bg-ink" : "bg-agent"}`} />
-      {live ? "Dal backend reale" : "Simulazione offline"}
-    </span>
-  );
-}
-
 export type ExecutionKind = "live" | "fallback" | "offline";
 
 /**
@@ -122,84 +111,28 @@ export function executionKind(mode: Mode, execution: ExecutionMode | null): Exec
   return null;
 }
 
-// Live = blocco pieno inchiostro; demo = famiglia ambra. Distinguibili anche in scala di grigi.
-const EXECUTION_BADGE: Record<ExecutionKind, { tag: string; label: string; className: string; dot: string }> = {
+// Barra compatta su una riga: dice solo dove va il pagamento (lo stato è nello switch dell'intestazione).
+const EXECUTION_BANNER: Record<ExecutionKind, { className: string; text: string }> = {
   live: {
-    tag: "Live OBP",
-    label: "Sandbox Open Bank Project",
-    className: "bg-ink text-white",
-    dot: "bg-white ring-[3px] ring-white/30",
+    className: "border-t border-ink bg-ink text-white",
+    text: "Approved payments really go to the Open Bank Project sandbox (SANDBOX_TAN): the outcome is the bank's, never simulated.",
   },
   fallback: {
-    tag: "Demo",
-    label: "Pagamento simulato dal backend",
-    className: "border-2 border-agent bg-agent-wash text-ink",
-    dot: "bg-agent",
+    className: "border-y-2 border-agent bg-agent-wash text-ink",
+    text: "Ed25519 signature, verification and SHA-256 chain run on the real backend; no payment goes to Open Bank Project: sending and balance are simulated (DEMO_FALLBACK on).",
   },
   offline: {
-    tag: "Offline",
-    label: "Simulazione nel browser",
-    className: "bg-agent text-white",
-    dot: "bg-white",
+    className: "border-y-2 border-agent bg-agent text-white",
+    text: "No calls to the backend or the bank: Ed25519 signature and SHA-256 are computed in the browser; catalog, balance and payment are simulated.",
   },
 };
 
-/** Badge ad alto contrasto: LIVE_OBP contro demo/offline, leggibile dal fondo sala. */
-export function ExecutionBadge({
-  mode,
-  execution,
-  size = "md",
-}: {
-  mode: Mode;
-  execution: ExecutionMode | null;
-  size?: "md" | "lg";
-}) {
-  const kind = executionKind(mode, execution);
-  if (!kind) return null;
-  const badge = EXECUTION_BADGE[kind];
-  const large = size === "lg";
-  return (
-    <span
-      className={`inline-flex items-center rounded-[4px] leading-none ${large ? "gap-3 px-3.5 py-2.5 text-base" : "gap-2 px-2.5 py-1.5 text-sm"} ${badge.className}`}
-    >
-      <span aria-hidden="true" className={`shrink-0 rounded-full ${large ? "size-2.5" : "size-2"} ${badge.dot}`} />
-      <span className="font-wide font-black tracking-[0.06em] uppercase">{badge.tag}</span>
-      <span aria-hidden="true" className="opacity-60">·</span>
-      <span className="font-semibold">{badge.label}</span>
-    </span>
-  );
-}
-
 /** Fascia a tutta larghezza sotto l'intestazione: dichiara alla giuria dove va il pagamento. */
 export function ExecutionBanner({ mode, execution }: { mode: Mode; execution: ExecutionMode | null }) {
-  switch (executionKind(mode, execution)) {
-    case "live":
-      return (
-        <p className="border-t border-ink bg-ink px-6 py-3 text-[0.9375rem] text-white xl:px-8">
-          <strong className="font-wide font-black tracking-[0.04em] uppercase">Esecuzione live su Open Bank Project.</strong>{" "}
-          I pagamenti approvati dal firewall partono davvero verso la sandbox OBP (Transaction Request SANDBOX_TAN):
-          l&apos;esito mostrato è quello restituito dalla banca, mai simulato.
-        </p>
-      );
-    case "fallback":
-      return (
-        <p className="border-y-2 border-agent bg-agent-wash px-6 py-3 text-[0.9375rem] text-ink xl:px-8">
-          <strong className="font-wide font-black tracking-[0.04em] uppercase">Demo: pagamento simulato dal backend.</strong>{" "}
-          Firma Ed25519, verifica e catena SHA-256 girano sul backend reale, ma nessun pagamento parte verso Open Bank
-          Project: invio e saldo sono simulati (DEMO_FALLBACK attivo).
-        </p>
-      );
-    case "offline":
-      return (
-        <p className="border-y-2 border-agent bg-agent px-6 py-3 text-[0.9375rem] text-white xl:px-8">
-          <strong className="font-wide font-black tracking-[0.04em] uppercase">Simulazione offline.</strong> Nessuna
-          chiamata al backend né alla banca: firma Ed25519 e hash SHA-256 sono calcolati davvero nel browser; catalogo,
-          saldo e pagamento sono simulati.
-        </p>
-      );
-    default:
-      return null;
-  }
+  const kind = executionKind(mode, execution);
+  if (!kind) return null;
+  const banner = EXECUTION_BANNER[kind];
+  return <p className={`px-6 py-1.5 text-sm font-medium xl:px-8 ${banner.className}`}>{banner.text}</p>;
 }
 
 /** Hash, firme e identificativi: monospazio, abbreviati, valore intero nel tooltip. */
@@ -229,7 +162,7 @@ export function AgentBadge({ passportId }: { passportId: string }) {
         <circle cx="8" cy="6.5" r="2.2" />
         <path d="M4.8 11.5h6.4" />
       </svg>
-      <span className="font-semibold">Agente AI Delegato</span>
+      <span className="font-semibold">Delegated AI Agent</span>
       <Hash value={passportId} head={8} tail={4} className="text-ink" />
     </span>
   );

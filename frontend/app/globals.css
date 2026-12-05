@@ -79,6 +79,12 @@
   );
 }
 
+/* Modalità presentazione (?pitch): tutta la pagina è in rem, quindi scala in proporzione
+   alla larghezza. A 1280px resta 16px (stesso layout verificato), a 1920px arriva a 24px. */
+html:has([data-pitch]) {
+  font-size: clamp(16px, 1.25vw, 24px);
+}
+
 /* Nastro di cautela: esito della banca non confermato. Né verde né rosso,
    riconoscibile anche su un proiettore che slava i colori. */
 .caution-tape {

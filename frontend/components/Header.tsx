@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { BACKEND_CONFIGURED, OFFLINE_ALLOWED, type Mode, type Session } from "@/lib/api";
 import type { DecimalString, ExecutionMode } from "@/lib/contracts";
 import { formatAmount } from "@/lib/format";
-import { ExecutionBadge, Hash } from "./ui";
+import { Hash, executionKind, type ExecutionKind } from "./ui";
 
 export type BackendStatus = "checking" | "online" | "unreachable" | "error" | "unconfigured";
 
@@ -26,45 +26,57 @@ function Indicator({ dot, children }: { dot: string; children: ReactNode }) {
 function BackendLine({ status, onRetry }: { status: BackendStatus; onRetry: () => void }) {
   switch (status) {
     case "unconfigured":
-      return <Indicator dot="bg-tint">Nessun backend configurato</Indicator>;
+      return <Indicator dot="bg-tint">No backend configured</Indicator>;
     case "checking":
-      return <Indicator dot="bg-tint">Controllo il backend…</Indicator>;
+      return <Indicator dot="bg-tint">Checking the backend…</Indicator>;
     case "online":
-      return <Indicator dot="bg-pass">Backend raggiungibile</Indicator>;
+      return <Indicator dot="bg-pass">Backend reachable</Indicator>;
     case "unreachable":
     case "error":
       return (
         <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
           <Indicator dot="bg-block">
-            {status === "error" ? "Backend in errore su /health" : "Backend non raggiungibile"}
+            {status === "error" ? "Backend error on /health" : "Backend unreachable"}
           </Indicator>
           <button type="button" onClick={onRetry} className="rounded-[3px] font-medium text-owner underline underline-offset-4 hover:text-ink">
-            Riprova
+            Retry
           </button>
         </span>
       );
   }
 }
 
+// Stato reale dell'esecuzione, dentro lo switch: live = blocco pieno inchiostro, demo = famiglia ambra.
+// Distinguibili anche in scala di grigi; mai "Sandbox OBP reale" se execution_mode non è LIVE_OBP.
+const EXECUTION_STATE: Record<ExecutionKind, { label: string; className: string }> = {
+  live: { label: "Live OBP sandbox", className: "bg-ink text-white" },
+  fallback: { label: "Real backend (demo)", className: "bg-agent-wash text-ink outline-2 -outline-offset-2 outline-agent" },
+  offline: { label: "Simulated in browser", className: "bg-agent text-white" },
+};
+
 function ModeSwitch({
   value,
+  kind,
   onChange,
   disabled,
 }: {
   value: Mode | null;
+  /** Stato dell'esecuzione della sessione aperta; null mentre si apre o se non è noto. */
+  kind: ExecutionKind | null;
   onChange: (mode: Mode) => void;
   disabled: boolean;
 }) {
   const options: { mode: Mode; label: string; available: boolean }[] = [
-    { mode: "live", label: "Backend reale", available: BACKEND_CONFIGURED },
-    { mode: "offline", label: "Simulazione offline", available: OFFLINE_ALLOWED },
+    { mode: "live", label: "Real backend", available: BACKEND_CONFIGURED },
+    { mode: "offline", label: "Offline simulation", available: OFFLINE_ALLOWED },
   ];
   return (
-    <div role="group" aria-label="Modalità della sessione demo" className="inline-flex rounded-[4px] border border-ink/25 p-0.5">
+    <div role="group" aria-label="Demo session mode" className="inline-flex rounded-[4px] border border-ink/25 p-0.5">
       {options
         .filter((option) => option.available)
         .map((option) => {
           const active = option.mode === value;
+          const state = active && kind ? EXECUTION_STATE[kind] : null;
           return (
             <button
               key={option.mode}
@@ -72,15 +84,15 @@ function ModeSwitch({
               aria-pressed={active}
               disabled={disabled || active}
               onClick={() => onChange(option.mode)}
-              className={`rounded-[3px] px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-default ${
-                active
-                  ? option.mode === "live"
-                    ? "bg-ink text-white"
-                    : "bg-agent text-white"
-                  : "text-ink-soft hover:text-ink disabled:opacity-40"
+              className={`rounded-[3px] px-3.5 py-2 text-base leading-tight font-semibold transition-colors disabled:cursor-default ${
+                state
+                  ? state.className
+                  : active
+                    ? "text-ink outline-2 -outline-offset-2 outline-ink/60"
+                    : "font-medium text-ink-soft hover:text-ink disabled:opacity-40"
               }`}
             >
-              {option.label}
+              {state ? state.label : option.label}
             </button>
           );
         })}
@@ -100,6 +112,7 @@ export function Header({
   onNewSession,
   onRetry,
   busy,
+  pitch,
 }: {
   userId: string;
   backend: BackendStatus;
@@ -114,54 +127,58 @@ export function Header({
   onNewSession: () => void;
   onRetry: () => void;
   busy: boolean;
+  /** Modalità presentazione (?pitch): nasconde il sottotitolo. */
+  pitch: boolean;
 }) {
+  // Lo stato vale solo per la sessione aperta: mentre se ne apre un'altra lo switch resta neutro.
+  const kind = session && session.mode === mode ? executionKind(session.mode, execution) : null;
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 px-6 pt-7 pb-6 xl:px-8">
       <div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <h1 className="font-wide text-[2.125rem] leading-none font-extrabold tracking-[-0.01em]">IntentLock</h1>
-          {session && (
-            <p aria-live="polite">
-              <span className="sr-only">Esecuzione dei pagamenti: </span>
-              <ExecutionBadge mode={session.mode} execution={execution} size="lg" />
-            </p>
-          )}
+          <ModeSwitch value={mode} kind={kind} onChange={onModeChange} disabled={busy} />
+          <p aria-live="polite" className="sr-only">
+            {kind ? `Payment execution: ${EXECUTION_STATE[kind].label}` : ""}
+          </p>
         </div>
-        <p className="mt-2.5 max-w-[62ch] text-[0.9375rem] leading-snug text-ink-soft">
-          Ogni pagamento proposto dal tuo agente AI viene confrontato con il mandato che hai firmato, prima di arrivare
-          alla banca.
-        </p>
+        {!pitch && (
+          <p className="mt-2.5 max-w-[62ch] text-[0.9375rem] leading-snug text-ink-soft">
+            Every payment your AI agent proposes is checked against the mandate you signed, before it reaches the
+            bank.
+          </p>
+        )}
       </div>
-      <div className="flex flex-col items-start gap-3 text-sm lg:items-end">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      {/* flex-1: resta sulla riga del marchio e manda a capo i propri elementi, non l'intero blocco. */}
+      <div className="flex min-w-0 flex-1 basis-96 flex-col items-start gap-3 text-sm lg:items-end">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 lg:justify-end">
           <p>
-            Utente autenticato <strong className="font-semibold text-owner">{userId}</strong>
+            Signed-in user <strong className="font-semibold text-owner">{userId}</strong>
           </p>
           <p aria-live="polite">
             <BackendLine status={backend} onRetry={onRetry} />
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ModeSwitch value={mode} onChange={onModeChange} disabled={busy} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 lg:justify-end">
           <p aria-live="polite" className="text-ink-soft">
             {session ? (
               <>
-                Sessione demo {sessionNumber} <Hash value={session.demoSessionId} head={10} tail={4} className="text-ink" />
+                Demo session {sessionNumber} <Hash value={session.demoSessionId} head={10} tail={4} className="text-ink" />
               </>
             ) : busy ? (
-              "Apro la sessione…"
+              "Opening session…"
             ) : (
-              "Nessuna sessione aperta"
+              "No session open"
             )}
           </p>
           {session && balance && (
             <p aria-live="polite" className="text-ink-soft">
-              Saldo{" "}
+              Balance{" "}
               <strong className="font-semibold text-ink tabular-nums">
                 {formatAmount(balance.amount)} {balance.currency}
               </strong>
               {balance.provisional && (
-                <span className="ml-1.5 rounded-[3px] bg-agent px-1.5 py-0.5 font-semibold text-white">da verificare</span>
+                <span className="ml-1.5 rounded-[3px] bg-agent px-1.5 py-0.5 font-semibold text-white">unconfirmed</span>
               )}
             </p>
           )}
@@ -171,7 +188,7 @@ export function Header({
             disabled={busy || mode === null}
             className="rounded-[3px] border border-ink/25 px-3.5 py-2 font-medium transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Nuova Sessione Demo
+            New Demo Session
           </button>
         </div>
       </div>

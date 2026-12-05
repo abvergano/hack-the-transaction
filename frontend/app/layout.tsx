@@ -17,9 +17,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "IntentLock: firewall per i pagamenti degli agenti AI",
+  title: "IntentLock: a firewall for AI agent payments",
   description:
-    "Ogni pagamento proposto da un agente AI viene confrontato con il mandato firmato dall'utente prima di arrivare alla banca.",
+    "Every payment proposed by an AI agent is checked against the mandate signed by the user before it reaches the bank.",
 };
 
 export const viewport: Viewport = {
@@ -28,7 +28,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="it" className={`${archivo.variable} ${plexMono.variable} antialiased`}>
+    <html lang="en" className={`${archivo.variable} ${plexMono.variable} antialiased`}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );
