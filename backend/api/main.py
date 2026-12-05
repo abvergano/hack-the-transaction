@@ -95,10 +95,9 @@ def create_app(
     @app.exception_handler(OBPError)
     @app.exception_handler(httpx.HTTPError)
     def upstream_error(_request: Request, exc: Exception) -> JSONResponse:
+        # Sollevati solo prima del POST di pagamento: dopo l'invio l'esito è sempre un FirewallVerdict.
         status = 502
-        if isinstance(exc, httpx.HTTPStatusError):
-            detail = f"Errore OBP HTTP {exc.response.status_code} prima dell'invio del pagamento."
-        elif isinstance(exc, httpx.TimeoutException):
+        if isinstance(exc, httpx.TimeoutException):
             status = 504
             detail = "Timeout OBP prima dell'invio del pagamento."
         elif isinstance(exc, OBPError):

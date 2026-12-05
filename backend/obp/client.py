@@ -70,8 +70,7 @@ class OBPClient:
             f'consumer_key="{self._consumer_key}"'
         )
         response = self._http.post("/my/logins/direct", headers={"Authorization": header})
-        response.raise_for_status()
-        token = self._object(response).get("token")
+        token = self._checked(response, "il DirectLogin").get("token")
         if not isinstance(token, str) or not token:
             raise OBPError("Direct Login senza token.")
         self._token = token
@@ -87,6 +86,25 @@ class OBPClient:
             raise OBPError("Risposta OBP con formato inatteso.")
         return data
 
+    def _diagnostic(self, response: httpx.Response) -> str:
+        """Stato HTTP e messaggio OBP per risposte, audit e log: mai un segreto."""
+        try:
+            message = str(response.json().get("message") or "")[:200]
+        except (ValueError, AttributeError):
+            message = ""
+        for secret in (self._token, self._password, self._consumer_key):
+            if secret:
+                message = message.replace(secret, "[OSCURATO]")
+        text = f"HTTP {response.status_code}" + (f": {message}" if message else "")
+        if response.status_code == 401:
+            text += " - token DirectLogin scaduto o credenziali non valide"
+        return text
+
+    def _checked(self, response: httpx.Response, action: str) -> dict:
+        if response.is_error:
+            raise OBPError(f"OBP ha rifiutato {action} ({self._diagnostic(response)}).")
+        return self._object(response)
+
     def _auth_headers(self) -> dict[str, str]:
         return {"Authorization": f'DirectLogin token="{self._token or self.login()}"'}
 
@@ -95,8 +113,7 @@ class OBPClient:
         if response.status_code == 401:
             self._token = None
             response = self._http.get(path, headers=self._auth_headers())
-        response.raise_for_status()
-        return self._object(response)
+        return self._checked(response, "la lettura del conto")
 
     def _resolve_account(self) -> tuple[str, str]:
         if not (self._bank_id and self._account_id):
@@ -160,13 +177,13 @@ class OBPClient:
         try:
             # Una richiesta di pagamento non viene mai ritentata in automatico.
             response = self._http.post(path, headers=headers, json=body)
-            response.raise_for_status()
+            if response.is_error:
+                diagnostic = self._diagnostic(response)
+                if response.is_client_error and response.status_code not in {408, 429}:
+                    return PaymentResult("REJECTED_BY_BANK", f"Pagamento rifiutato da OBP ({diagnostic}).")
+                # 5xx, 408 e 429 non dicono se OBP ha eseguito il pagamento.
+                return PaymentResult("PENDING_VERIFICATION", f"{pending.reason} OBP ha risposto {diagnostic}.")
             data = self._object(response)
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if 400 <= status < 500 and status not in {408, 429}:
-                return PaymentResult("REJECTED_BY_BANK", f"Pagamento rifiutato da OBP (HTTP {status}).")
-            return pending
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             return PaymentResult("NOT_SENT", "Connessione a OBP non stabilita.")
         except (httpx.HTTPError, OBPError):
@@ -179,4 +196,11 @@ class OBPClient:
         transaction_id = transaction_ids[0] if isinstance(transaction_ids, list) and transaction_ids else data.get("transaction_id")
         if status == "COMPLETED" and isinstance(transaction_id, str) and transaction_id:
             return PaymentResult("COMPLETED", "Pagamento confermato da OBP.", transaction_id)
+        if status == "INITIATED" or data.get("challenge") or data.get("challenges"):
+            request_id = data.get("id")
+            reference = f" (transaction request {request_id[:64]})" if isinstance(request_id, str) and request_id else ""
+            return PaymentResult(
+                "PENDING_VERIFICATION",
+                f"OBP richiede la challenge SANDBOX_TAN{reference}: pagamento non ancora eseguito. {pending.reason}",
+            )
         return pending
